@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A root service can read its own settings** (`HmgApi.settings()`, `saveSettings()`): the
+  daemon sees such a service as root, so the client names its mod (`HMGAPI_MOD`).
 - **New hook point `dipo.service.reset_usb`** (with its class, `dipo.service`): DipoService's
   `resetUSB()`, which power-cycles the USB port through the micom (`requestVBusOffOn`) about
   6 s after a CarPlay session starts. It is part of the wired handshake. A mod that runs a
