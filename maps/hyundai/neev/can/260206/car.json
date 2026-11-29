@@ -128,5 +128,9 @@
       "type": "java.util.List",
       "static": true
     }
+  },
+  "missing": {
+    "dipo.service": "not confirmed on this DiPO build: map from stock files or a new Car Report before enabling",
+    "dipo.service.reset_usb": "not confirmed on this DiPO build: map from stock files or a new Car Report before enabling"
   }
 }
