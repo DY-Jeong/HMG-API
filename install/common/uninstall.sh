@@ -102,7 +102,7 @@ elif [ -z "$ROOT" ] && [ -f "$D/state/files.json" ]; then
     [ -f "$D/state/journal.json" ] && /system/bin/hmgapid engine recover
     if ! r=$(/system/bin/hmgapid engine restore 2>&1); then
         echo "$r"
-        fail "engine restore didn't finish, so HMG-API stays installed (mods' files must go back first). See the lines above."
+        fail "engine restore didn't put every file back to stock, so HMG-API stays installed (mods' files must go back first). See the lines above."
     fi
     log "mods' changes back to stock"
 fi

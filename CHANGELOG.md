@@ -13,8 +13,11 @@
   own: copied beside, checked against the stock md5, then renamed, so a cut-off copy never sits
   under the backup's name. An app's odex backup has its md5 recorded now. A restore, uninstall or
   rebuild never writes a backup that isn't the recorded md5 (a short odex under a stock apk with
-  no `classes.dex` crashed that app at every launch): a NEMESIS copy with that md5 stands in, or
-  the engine stops and names the backup and the md5 it should have.
+  no `classes.dex` crashed that app at every launch): a NEMESIS copy with that md5 stands in.
+  Without one, only that file waits: it's left as it is, and the apply, restore or uninstall
+  warns, naming the backup and the md5 it should have; the rest goes on. `engine status` shows
+  it as CHANGED until the stock file is copied there. `engine restore` then ends with code 4, so
+  an uninstall stops before removing HMG-API and leaves that file's record and backups in place.
 - **Room is checked before an apply** writes anything, on `/system` and `/data`. If `/system`
   filled up anyway, `engine recover` removes the cut-off copy first and, when there's still no
   room, the file before its saved copy goes back, instead of failing at every start.

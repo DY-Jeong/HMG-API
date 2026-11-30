@@ -456,13 +456,20 @@ public final class Engine {
             return 3;
         }
         if ("plan".equals(cmd)) return 0;
+        int rc = 0;
         if (p.isEmpty()) {
             out.add("nothing to do");
             if ("apply".equals(cmd)) LiveState.publish(this);   // a switch with no file change still reaches running apps
-            return 0;
+        } else {
+            rc = apply(p, trial);
+            if (rc == 0) LiveState.publish(this);
         }
-        int rc = apply(p, trial);
-        if (rc == 0) LiveState.publish(this);
+        // a file left as it is: everything else is back to stock, but not it, so the uninstall
+        // (which runs restore first) stops with HMG-API, its record and backups still in place
+        if (rc == 0 && restoreAll && !p.held.isEmpty()) {
+            out.add("not all back to stock: " + p.held.size() + " file(s) left as they are (`engine status`)");
+            return 4;
+        }
         return rc;
     }
 
@@ -919,6 +926,7 @@ public final class Engine {
         String odexStock;        // app: that odex's md5 (recorded in files.json "odex"; null in an older engine's records)
         Set<String> mods = new LinkedHashSet<String>();
         boolean restore;         // no mod wants it any more: back to stock
+        String held;             // its stock backup is damaged and no NEMESIS copy fits: left as it is, and why
     }
 
     final class Plan {
@@ -929,10 +937,17 @@ public final class Engine {
         Set<String> settingsRestore = new LinkedHashSet<String>();
         Map<String, String> rebased = new TreeMap<String, String>();   // path -> live md5: changed outside HMG-API, built on again
         Map<String, String> rebasedFrom = new TreeMap<String, String>();   // path -> what HMG-API had written (merges: checked after build)
+        Map<String, String> held = new TreeMap<String, String>();   // path -> why: owned, left as it is (Target.held)
         boolean force;           // --force: owned files that aren't what HMG-API wrote are written again
 
+        @SuppressWarnings("unchecked")
         boolean isEmpty() throws IOException {
             if (!rebased.isEmpty()) return false;
+            Map<String, Object> files = (Map<String, Object>) state.get("files");
+            for (Map.Entry<String, Object> f : files.entrySet()) {
+                Object was = ((Map<String, Object>) f.getValue()).get("held");
+                if (was == null ? held.containsKey(f.getKey()) : !was.equals(held.get(f.getKey()))) return false;
+            }
             for (Target t : targets.values()) if (t.restore || t.result == null || !t.result.equals(owned(t.path))) return false;
             if (force) for (Target t : targets.values()) if (!t.result.equals(md5(sys(t.path)))) return false;
             for (String k : settings.keySet()) if (!String.valueOf(settings.get(k)[0]).equals(ownedSetting(k))) return false;
@@ -966,6 +981,7 @@ public final class Engine {
                         + (v.isEmpty() ? "(unset)" : v) + " [" + s.getValue()[1] + "]");
             }
             for (String k : settingsRestore) e.out.add("setting  " + k + " back to stock");
+            for (Map.Entry<String, String> h : held.entrySet()) e.out.add("WARNING: " + h.getKey() + " is left as it is: " + h.getValue());
             String now = currentBinds();
             for (Map.Entry<String, String> b : binds.entrySet()) {
                 String[] w = b.getKey().split(" ");
@@ -1160,6 +1176,14 @@ public final class Engine {
                 restoreFrom(t, f);
             }
         }
+        // a damaged stock backup with no NEMESIS copy that fits: only that file waits (as it is, never
+        // written from the bad copy, named in `engine status`); the rest of the plan goes on
+        for (java.util.Iterator<Target> it = p.targets.values().iterator(); it.hasNext(); ) {
+            Target t = it.next();
+            if (t.held == null) continue;
+            p.held.put(t.path, t.held);
+            it.remove();
+        }
         return p;
     }
 
@@ -1167,29 +1191,29 @@ public final class Engine {
      * A file going back to stock: where its stock bytes (and an app's stock odex) come from.
      * Each backup is checked against the md5 recorded when it was taken; a damaged one is
      * never written back (a short odex under a stock apk with no classes.dex: the app
-     * crashes at every launch). A NEMESIS copy with the recorded md5 stands in, else the
-     * plan stops, saying which backup and what it should be.
+     * crashes at every launch). A NEMESIS copy with the recorded md5 stands in, else that file
+     * is left as it is (Target.held), saying which backup and what it should be.
      */
     void restoreFrom(Target t, Map<String, Object> f) throws IOException {
         t.stock = (String) f.get("stock");
         t.result = t.stock;
         t.app = Boolean.TRUE.equals(f.get("app"));
         if (!"absent".equals(t.stock)) {
-            t.baseline = stockCopy(t.path, t.stock);
+            t.baseline = stockCopy(t, t.path, t.stock);
             if (t.baseline == null) return;
         }
         if (t.app) {
             String odex = t.path.replaceAll("\\.apk$", ".odex");
             t.odexStock = (String) f.get("odex");
-            t.odexSrc = t.odexStock != null ? stockCopy(odex, t.odexStock) : wholeOdex(odex);
+            t.odexSrc = t.odexStock != null ? stockCopy(t, odex, t.odexStock) : wholeOdex(t, odex);
         }
     }
 
     /**
      * HMG-API's backup of a stock file if it has the md5 recorded for it, else a NEMESIS copy
-     * that does (noted; a rebuild backs it up again); null, with the problem, if neither.
+     * that does (noted; a rebuild backs it up again); null if neither, with t held and why.
      */
-    File stockCopy(String path, String md5) throws IOException {
+    File stockCopy(Target t, String path, String md5) throws IOException {
         File b = backup(path);
         String have = md5(b);
         if (have.equals(md5)) return b;
@@ -1199,9 +1223,9 @@ public final class Engine {
                     + "; using the stock copy NEMESIS kept (" + nem.getParentFile().getName() + "), which has the recorded md5 " + md5);
             return nem;
         }
-        problems.add(path + ": HMG-API's stock backup " + b.getPath().substring(root.length()) + " is "
+        t.held = "HMG-API's stock backup " + b.getPath().substring(root.length()) + " is "
                 + ("absent".equals(have) ? "missing" : "damaged (md5 " + have + ")") + ", not the stock file recorded (md5 " + md5
-                + "), so it can't be put back. Copy the stock file (md5 " + md5 + ") there, then try again");
+                + "), and no NEMESIS copy has it, so it's never written from it. Copy the stock file (md5 " + md5 + ") there, then apply again";
         return null;
     }
 
@@ -1210,11 +1234,11 @@ public final class Engine {
      * its header's opt section) must be as long as its header says; a short one (a cut-off
      * copy) is refused. Anything else can't be told apart, so it's used as before.
      */
-    File wholeOdex(String odex) throws IOException {
+    File wholeOdex(Target t, String odex) throws IOException {
         File b = backup(odex);
         if (!b.isFile()) {
-            problems.add(odex + ": HMG-API's backup of the stock odex " + b.getPath().substring(root.length())
-                    + " is missing, so the stock app (which has no code of its own) can't be put back. Copy the stock odex there, then try again");
+            t.held = "HMG-API's backup of the stock odex " + b.getPath().substring(root.length())
+                    + " is missing, so the stock app (which has no code of its own) can't be put back. Copy the stock odex there, then apply again";
             return null;
         }
         byte[] h = new byte[40];
@@ -1228,8 +1252,8 @@ public final class Engine {
         if (n == 40 && h[0] == 'd' && h[1] == 'e' && h[2] == 'y' && h[3] == '\n') {
             long optOff = le32(h, 24), optLen = le32(h, 28);
             if (b.length() < optOff + optLen) {
-                problems.add(odex + ": HMG-API's backup of the stock odex " + b.getPath().substring(root.length()) + " is cut short ("
-                        + b.length() + " bytes, its header says " + (optOff + optLen) + "), so it can't be put back. Copy the stock odex there, then try again");
+                t.held = "HMG-API's backup of the stock odex " + b.getPath().substring(root.length()) + " is cut short ("
+                        + b.length() + " bytes, its header says " + (optOff + optLen) + "), so the stock app can't be put back. Copy the stock odex there, then apply again";
                 return null;
             }
         }
@@ -1455,7 +1479,7 @@ public final class Engine {
             t.stock = (String) owned.get("stock");
             if (!"absent".equals(t.stock)) {
                 // rebuilt from the backup only if it's still the stock file recorded (a NEMESIS copy that is stands in)
-                t.baseline = stockCopy(t.path, t.stock);
+                t.baseline = stockCopy(t, t.path, t.stock);
                 if (t.baseline == null) return;
                 t.newBackup = !t.baseline.equals(backup(t.path));
             }
@@ -1630,6 +1654,10 @@ public final class Engine {
                         if (bad == null) why = r.text.trim();
                     }
                     if (t.odexSrc != null) break;
+                }
+                if (t.odexSrc == null && bad != null) {
+                    t.held = bad + ", and no NEMESIS copy fits; " + ch.mod.id + "'s app delta needs the stock odex. Copy it there, then apply again";
+                    return;
                 }
                 if (t.odexSrc == null) {
                     problems.add(t.path + ": " + ch.mod.id + "'s app delta doesn't fit this app's stock odex: " + why);
@@ -2095,6 +2123,11 @@ public final class Engine {
             if (t.app && t.odexStock != null) f.put("odex", t.odexStock);
             files.put(t.path, f);
         }
+        for (Map.Entry<String, Object> e : files.entrySet()) {   // left as it is: named until it can be built or put back
+            Map<String, Object> f = (Map<String, Object>) e.getValue();
+            if (p.held.containsKey(e.getKey())) f.put("held", p.held.get(e.getKey()));
+            else f.remove("held");
+        }
         write(stateFile, Json.write(p.state));
         if (trial) {
             j.put("committed", true);
@@ -2340,10 +2373,11 @@ public final class Engine {
         for (Map.Entry<String, Object> e : files.entrySet()) {
             Map<String, Object> f = (Map<String, Object>) e.getValue();
             String live = md5(sys(e.getKey()));
-            boolean ok = live.equals(f.get("result"));
+            boolean ok = live.equals(f.get("result")) && f.get("held") == null;
             if (!ok) bad++;
             out.add((ok ? "ok       " : "CHANGED  ") + e.getKey() + " " + f.get("mods") + " stock " + f.get("stock") + ", expected "
-                    + f.get("result") + (ok ? "" : ", found " + live));
+                    + f.get("result") + (live.equals(f.get("result")) ? "" : ", found " + live)
+                    + (f.get("held") == null ? "" : "; left as it is: " + f.get("held")));
         }
         for (Map.Entry<String, Object> e : ((Map<String, Object>) state.get("settings")).entrySet()) {
             Map<String, Object> s = (Map<String, Object>) e.getValue();

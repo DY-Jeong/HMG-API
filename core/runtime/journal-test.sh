@@ -212,9 +212,18 @@ check "apply again" 0 $rc
 head -c 4000 $T/classes.dex > $D/stock/system/app/Test.odex   # a cut-off odex backup
 APK_NOW=$(md5 $R/system/app/Test.apk)
 eng restore
-check "a damaged odex backup: restore refused" 3 $rc
-has "... saying which and what it should be" "HMG-API's stock backup /data/hmgapi/stock/system/app/Test.odex is damaged" "$out"
+check "a damaged odex backup: restore says not all is stock" 4 $rc
+has "... saying which and what it should be" "WARNING: /system/app/Test.apk is left as it is: HMG-API's stock backup /data/hmgapi/stock/system/app/Test.odex is damaged" "$out"
 check "... the app left as it is (not a stock apk with a short odex)" "$APK_NOW" "$(md5 $R/system/app/Test.apk)"
+check "... only that file: the library is stock" "$STOCK_LIB" "$(md5 $R/system/lib/libtest.so)"
+check "... and the other app" "$STOCK_PRIV" "$(md5 $R/system/priv-app/Priv.apk)"
+check "... its record kept, with why" "(['/system/app/Test.apk'], True)" "$(rec $D/state/files.json 'list(s["files"]), "Test.odex is damaged" in s["files"]["/system/app/Test.apk"]["held"]')"
+eng status
+check "... status: not all as it should be" 4 $rc
+has "... CHANGED, and why" "CHANGED  /system/app/Test.apk [base] stock $STOCK_APK, expected $APK_NOW; left as it is: HMG-API's stock backup" "$out"
+eng restore
+check "... a second restore: the same" 4 $rc
+check "... and the damaged backup never written" "$APK_NOW" "$(md5 $R/system/app/Test.apk)"
 # the priv-app's odex backup has the same stock bytes as Test.odex's
 mkdir -p $R/data/nemesis/backup/pkg; cp $D/stock/system/priv-app/Priv.odex $R/data/nemesis/backup/pkg/Test.odex
 eng restore
@@ -225,13 +234,19 @@ rm -r $R/data/nemesis
 eng apply
 head -c 30000 $R/system/lib/libtest.so > $D/stock/system/lib/libtest.so   # a cut-off backup of the library
 mod rb '{"type": "recipe", "path": "/system/lib/libtest.so", "recipe": "rb.recipe"}'
-eng plan
-check "a damaged backup: no rebuild from it" 3 $rc
-has "... saying so" "HMG-API's stock backup /data/hmgapi/stock/system/lib/libtest.so is damaged" "$out"
+LIB_NOW=$(md5 $R/system/lib/libtest.so)
+eng apply
+check "a damaged backup: the rest of the apply goes on" 0 $rc
+has "... the library left as it is, saying why" "WARNING: /system/lib/libtest.so is left as it is: HMG-API's stock backup /data/hmgapi/stock/system/lib/libtest.so is damaged" "$out"
+check "... not rebuilt from it" "$LIB_NOW" "$(md5 $R/system/lib/libtest.so)"
+check "... its record as it was, with why" "(['base'], True)" "$(rec $D/state/files.json 's["files"]["/system/lib/libtest.so"]["mods"], "held" in s["files"]["/system/lib/libtest.so"]')"
+eng status
+has "... status names it" "CHANGED  /system/lib/libtest.so" "$out"
 mkdir -p $R/data/nemesis/backup/pkg; cp $T/lib.stock $R/data/nemesis/backup/pkg/libtest.so
 eng apply
 check "... rebuilt from a NEMESIS copy with the recorded md5" 0 $rc
 check "... the backup taken again, whole" "$STOCK_LIB" "$(md5 $D/stock/system/lib/libtest.so)"
+check "... no longer held" "(['base', 'rb'], False)" "$(rec $D/state/files.json 's["files"]["/system/lib/libtest.so"]["mods"], "held" in s["files"]["/system/lib/libtest.so"]')"
 rm -r $R/data/nemesis $D/mods/rb
 eng apply
 # an app's rebuild with a damaged odex backup: a NEMESIS copy that fits is used, and backed up again
@@ -242,6 +257,19 @@ eng apply --force
 check "app rebuilt with its odex backup damaged" 0 $rc
 check "... the odex backup is stock again" "$STOCK_ODEX" "$(md5 $D/stock/system/app/Test.odex)"
 rm -r $R/data/nemesis
+# ... and with no NEMESIS copy that fits: only the app waits
+printf 'x' >> $D/stock/system/app/Test.odex
+rm $R/system/app/Test.apk
+eng apply --force
+check "app's odex backup damaged, no NEMESIS copy: the rest goes on" 0 $rc
+has "... the app left as it is, saying why" "WARNING: /system/app/Test.apk is left as it is: HMG-API's backup of the stock odex is damaged" "$out"
+check "... not written" absent "$(md5 $R/system/app/Test.apk)"
+eng status
+has "... status names it" "CHANGED  /system/app/Test.apk" "$out"
+head -c 8192 $D/stock/system/app/Test.odex > $T/odex.fix; cp $T/odex.fix $D/stock/system/app/Test.odex
+eng apply --force
+check "... the stock odex copied back: built again" 0 $rc
+check "... and no longer held" False "$(rec $D/state/files.json '"held" in s["files"]["/system/app/Test.apk"]')"
 # a record from before the odex md5 was kept: a cut-short Dalvik odex is still caught by its header
 python3 - $D/state/files.json $D/stock/system/app/Test.odex <<'PY'
 import json, struct, sys
@@ -249,7 +277,7 @@ s = json.load(open(sys.argv[1])); del s["files"]["/system/app/Test.apk"]["odex"]
 open(sys.argv[2], "wb").write(b"dey\n036\0" + struct.pack("<8I", 40, 1000, 1040, 10, 1050, 90000, 0, 0) + b"\0" * 1000)
 PY
 eng restore
-check "an older record, odex shorter than its header says: refused" 3 $rc
-has "... saying so" "is cut short" "$out"
+check "an older record, odex shorter than its header says: not written back" 4 $rc
+has "... saying so" "/system/app/Test.apk is left as it is: HMG-API's backup of the stock odex /data/hmgapi/stock/system/app/Test.odex is cut short" "$out"
 
 exit $fail
