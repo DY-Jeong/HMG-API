@@ -9,7 +9,9 @@
   Now a start counts as good only once Android booted: a `system_server` and a launcher
   (`com.android.launcher3`) forked by that zygote, the launcher up 30 s, and
   `sys.boot_completed` 1. Only then does `hook/starts` go back to 0; `hook/boot` (every start
-  in one kernel boot) is never reset within that boot. A zygote with no `system_server` after
+  in one kernel boot) goes back to 0 only once that start has stayed up an hour after booting
+  (QuickBoot keeps one kernel boot for weeks, and crashes days apart mustn't add up; a crash
+  loop never stays up that long). A zygote with no `system_server` after
   120 s (a normal one forks it within 3 s) is stopped, so that restart counts. When a limit
   is reached the wrapper writes `hook/tripped`, and hooks stay off through restarts until the
   owner resets the guard. The counters fail closed: a read or write error, or a count that

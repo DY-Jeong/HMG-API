@@ -36,8 +36,8 @@ mkdir -p "$T/hook"
 echo 5e1d0c34-aaaa-4bbb-8ccc-000000000001 > "$T/boot_id"   # one kernel boot, until a test changes it
 . ../../tools/env.sh
 # the watcher's times, in ms: poll 0.2 s, booted after the launcher's 0.6 s, hung with no
-# system_server at 1 s, given up at 3 s
-clang $ARM_STATIC -DPOLL_MS=200 -DUP_MS=600 -DHANG_MS=1000 -DGIVEUP_MS=3000 \
+# system_server at 1 s, given up at 3 s, this boot's count reset 3 s after booting
+clang $ARM_STATIC -DPOLL_MS=200 -DUP_MS=600 -DHANG_MS=1000 -DGIVEUP_MS=3000 -DSTABLE_MS=3000 \
   -DSTOCK="\"$T/stock\"" -DKMSG="\"$T/kmsg\"" -DHOOKDIR="\"$T/hook\"" -DHOOKLIB="\"$T/lib.so\"" -DHMGAPID="\"$T/hmgapid\"" -DBOOTID="\"$T/boot_id\"" \
   -DGETPROP="\"$T/getprop\"" -DSYSTEM_SERVER="\"$T/system_server\"" -DLAUNCHER="\"$T/launcher\"" \
   -o "$T/wrap" zygote.c
@@ -46,7 +46,7 @@ check() {  # name, expected-substring, actual
     case "$3" in *"$2"*) echo "ok    $1" ;; *) echo "FAIL  $1: wanted '$2' in: $3"; fail=1 ;; esac
 }
 run() { : > "$T/kmsg"; LD_PRELOAD=old.so "$T/wrap" "$@" 2>/dev/null; }
-fresh() { rm -f "$T/hook/starts" "$T/hook/boot" "$T/hook/tripped" "$T/hook"/*.tmp "$T/hook/starts.w"; echo 0 > "$T/hook/starts"; }
+fresh() { rm -f "$T/hook/starts" "$T/hook/boot" "$T/hook/tripped" "$T/hook"/*.tmp "$T/hook/starts.w" "$T/hook/boot.w"; echo 0 > "$T/hook/starts"; }
 there() { [ -e "$1" ] && echo yes || echo no; }
 id() { echo "5e1d0c34-aaaa-4bbb-8ccc-00000000000$1" > "$T/boot_id"; }
 
@@ -107,6 +107,18 @@ check "watcher: reset once Android booted" "0" "$(cat "$T/hook/starts")"
 wait $zp
 check "watcher: logged" "booted ($T/launcher up 0 s, boot completed)" "$(sed 's/up [0-9]* s/up 0 s/' "$T/kmsg")"
 check "watcher: this boot's count kept" "$(cat "$T/boot_id") 1" "$(cat "$T/hook/boot" 2>/dev/null)"
+
+# up STABLE_MS after booting: this boot's count goes back to 0 (QuickBoot: one kernel boot can
+# last weeks, and crashes days apart mustn't add up); a start that dies before then doesn't
+fresh; echo "$(cat "$T/boot_id") 2" > "$T/hook/boot"
+: > "$T/kmsg"; SS=0.1 LA=0.1 STAY=8 LD_PRELOAD=old.so "$T/wrap" --zygote >/dev/null 2>&1 &
+zp=$!
+sleep 2
+check "stable: counted in this boot at first" "$(cat "$T/boot_id") 3" "$(cat "$T/hook/boot" 2>/dev/null)"
+wait $zp
+check "stable: up STABLE_MS after booting, this boot's count back to 0" "$(cat "$T/boot_id") 0" "$(cat "$T/hook/boot" 2>/dev/null)"
+check "... logged" "s since it booted, this boot's count reset" "$(cat "$T/kmsg")"
+check "... nothing left over" "no" "$(there "$T/hook/boot.w")"
 
 # the review's late crash: Android booted each time, then died (STAY), in one kernel boot
 fresh

@@ -31,7 +31,11 @@
  * never sees it exit) polls every POLL_MS. Once this zygote has a system_server
  * child, a launcher child (LAUNCHER) that has been up UP_MS, and
  * sys.boot_completed is 1 (getprop), the start booted: it writes 0 to starts and
- * exits. hook/boot stays: it goes only with a new kernel boot. No system_server
+ * goes on watching. hook/boot stays, but once this start has stayed up STABLE_MS
+ * (an hour of the unit awake) after booting, its count goes back to 0: with QuickBoot
+ * one kernel boot can last weeks of drives, and crashes days apart (stock, or set off
+ * by a phone) mustn't add up to MAXSTARTS. A crash loop, early or late, never stays
+ * up that long, so it still trips. No system_server
  * after HANG_MS means the zygote hung before forking it (a mod's zygoteInit): the
  * watcher kills the zygote, init starts it again, and that start counts. Not booted
  * after GIVEUP_MS: the watcher exits and the start stays counted.
@@ -96,6 +100,9 @@ typedef unsigned long ul;
 #endif
 #ifndef GIVEUP_MS
 #define GIVEUP_MS 1800000 /* not booted in 30 minutes: stop watching, the start stays counted */
+#endif
+#ifndef STABLE_MS
+#define STABLE_MS 3600000 /* up an hour after booting: this boot's count back to 0 */
 #endif
 #define MAXENV 256
 
@@ -349,6 +356,23 @@ static void reset_starts(void)
     if (put_file(HOOKDIR "/starts", HOOKDIR "/starts.w", "0\n", 2) < 0) put(", can't write starts");
 }
 
+/* hook/boot back to "<boot_id> 0": this start stayed up STABLE_MS after booting. With no
+   boot_id the in-a-row count stands in for it, and booting already reset that. */
+static void reset_inboot(void)
+{
+    static char id[48], s[64];
+    long fd = xopen(BOOTID, O_RDONLY, 0), n;
+    int w = 0, i;
+    if (fd < 0) return;
+    n = xread(fd, id, sizeof id - 1);
+    xclose(fd);
+    while (n > 0 && (id[n - 1] == '\n' || id[n - 1] == ' ')) n--;
+    if (n <= 0) return;
+    for (i = 0; i < n && w < (int)sizeof s - 3; i++) s[w++] = id[i];
+    s[w++] = ' '; s[w++] = '0'; s[w++] = '\n';
+    if (put_file(HOOKDIR "/boot", HOOKDIR "/boot.w", s, w) < 0) put(", can't write boot");
+}
+
 /* Double fork: the middle child exits at once and is reaped here, before the
    exec, so the zygote never gets a SIGCHLD for it. The watcher's own children
    (getprop) are its own to reap. */
@@ -389,6 +413,15 @@ static void start_watcher(char **ev)
                 put("<6>hmgapi-hook: zygote "); putn(zpid); put(" booted ("); put(LAUNCHER); put(" up ");
                 putn((t - since) / 1000); put(" s, boot completed) at "); putn(t / 1000); put(" s, starts reset");
                 reset_starts();
+                flush();
+                /* up STABLE_MS more (a crash ends it: the zygote dies, this exits): this boot's count to 0 */
+                for (t = 0; t < STABLE_MS; t += POLL_MS) {
+                    xsleep_ms(POLL_MS);
+                    if (!alive(zpid)) xexit(0);
+                }
+                put("<6>hmgapi-hook: zygote "); putn(zpid); put(" up "); putn(STABLE_MS / 1000);
+                put(" s since it booted, this boot's count reset");
+                reset_inboot();
                 flush();
                 xexit(0);
             }

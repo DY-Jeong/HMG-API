@@ -50,7 +50,9 @@ normally without them, when either happens:
 
 - Android has to start again three times in one boot of the head unit with
   HMG-API's hooks: it crashed or hung each time. Any time counts, not only while
-  it starts: a phone connecting, CarPlay starting, an hour into a drive.
+  it starts: a phone connecting, CarPlay starting, an hour into a drive. Once
+  Android has stayed up an hour, the count starts again, so crashes days apart
+  don't add up.
 - Six starts in a row with the hooks don't get to the home screen (the head unit
   restarted or was switched off before, or it hung on a black screen).
 
