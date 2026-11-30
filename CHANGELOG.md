@@ -19,14 +19,12 @@
   (the boot never waits): HMG-API's parked state, or in P with the car off (in P for two minutes
   when the power status can't be read). Until then the app shows Restart needed; with no gear
   reading for 10 minutes there's no restart, and the app's Restart asks the owner.
-- **A cut-off install or apply leaves less behind.** `install.sh`, `uninstall.sh` and the USB
-  installer ignore a closed output pipe and hang-ups (a screen that closed under them, an adb
-  that dropped), and sync each file before renaming it into place, so a reset right after never
-  leaves an empty `app_process`. The engine writes down the apps it stops (`state/held.txt`)
-  before `pm disable`, which lasts across restarts; an apply cut off before it turned them on
-  again has them turned on by the next start's `engine recover`. The USB installer's restart
-  waits while the car isn't in P. Tested off-car only: what shifting into reverse does to a
-  running install on a car is still to be checked (`docs/car-test.md`).
+- **A cut-off install leaves less behind.** `install.sh`, `uninstall.sh` and the USB installer
+  ignore a closed output pipe and hang-ups (a screen that closed under them, an adb that
+  dropped), and sync each file before renaming it into place, so a reset right after never
+  leaves an empty `app_process`. The USB installer's restart waits while the car isn't in P.
+  Tested off-car only: what shifting into reverse does to a running install on a car is still
+  to be checked (`docs/car-test.md`).
 - **A root service can read its own settings** (`HmgApi.settings()`, `saveSettings()`): the
   daemon sees such a service as root, so the client names its mod (`HMGAPI_MOD`).
 

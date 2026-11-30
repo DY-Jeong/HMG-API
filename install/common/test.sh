@@ -223,8 +223,4 @@ check "... and boot.log says so" "1" "$(grep -c "recover didn't finish" "$T/boot
 rm -f "$D/state/journal.json"; rm -f "$T/hmgapid.calls"
 env ROOT="$T" $SH "$PWD/boot.sh" > /dev/null 2>&1; wait
 check "boot: no journal: recover isn't run" "" "$(calls)"
-echo dev.example.gpm > "$D/state/held.txt"; printf 'enabled  dev.example.gpm (stopped by an apply that was cut off)\nnothing to recover\n' > "$T/recover.out"; echo 0 > "$T/recover.rc"
-env ROOT="$T" $SH "$PWD/boot.sh" > /dev/null 2>&1
-check "boot: apps a cut-off apply stopped, no journal: recover turns them on, no restart" "engine recover|" "$(calls)"
-rm -f "$D/state/held.txt"
 exit $fail

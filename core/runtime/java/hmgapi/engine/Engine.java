@@ -124,7 +124,6 @@ public final class Engine {
     final File prevDir = new File(stateDir, "prev");
     final File stateFile = new File(stateDir, "files.json");
     final File journalFile = new File(stateDir, "journal.json");
-    final File heldFile = new File(stateDir, "held.txt");   // apps an apply stopped (hold), until it lets them go
 
     final List<String> out = new ArrayList<String>();
     final List<String> problems = new ArrayList<String>();   // stop the apply
@@ -2056,13 +2055,7 @@ public final class Engine {
         }
     }
 
-    /**
-     * The apps whose files change, stopped (pm disable) for the swap. pm disable lasts
-     * across restarts, so the list is written down first (state/held.txt): an apply cut off
-     * between here and release() (the engine killed, a reset) leaves them disabled, and
-     * recover() (the next start, with the journal) turns them on again. Only in P: run()
-     * checked the gear before the journal (Gear).
-     */
+    /** The apps whose files change, stopped (pm disable) for the swap. Only in P: run() checked the gear first (Gear). */
     Set<String> hold(List<Target> changed) throws Exception {
         Set<String> held = new LinkedHashSet<String>();
         if (host || !"1".equals(getprop("sys.boot_completed"))) return held;
@@ -2072,47 +2065,16 @@ public final class Engine {
             int eq = l.lastIndexOf('=');
             if (l.startsWith("package:") && eq > 0) pkgs.put(l.substring(8, eq), l.substring(eq + 1));
         }
-        List<String> want = new ArrayList<String>();
         for (Target t : changed) {
             String pkg = pkgs.get(t.path);
-            if (pkg != null) want.add(pkg);
+            if (pkg != null && exec("/system/bin/pm", "disable", pkg).code == 0) held.add(pkg);
         }
-        if (want.isEmpty()) return held;
-        StringBuilder b = new StringBuilder();
-        for (String pkg : want) b.append(pkg).append('\n');
-        write(heldFile, b.toString());
-        for (String pkg : want) if (exec("/system/bin/pm", "disable", pkg).code == 0) held.add(pkg);
         if (!held.isEmpty()) out.add("stopped  " + held + " while their files change");
         return held;
     }
 
     void release(Set<String> held) throws Exception {
         for (String pkg : held) exec("/system/bin/pm", "enable", pkg);
-        heldFile.delete();
-    }
-
-    /**
-     * Apps a cut-off apply left stopped (hold): on again. At boot this runs before Android
-     * is up (boot.sh), and pm needs the package manager: so it waits for Android (up to five
-     * minutes), and keeps the list until every app is on, for the next recover (boot.sh runs
-     * one while the list is there).
-     */
-    void releaseLeftHeld() throws Exception {
-        if (!heldFile.isFile()) return;
-        for (int i = 0; !host && i < 150 && !"1".equals(getprop("sys.boot_completed")); i++) Thread.sleep(2000);
-        StringBuilder left = new StringBuilder();
-        for (String pkg : read(heldFile).split("\n")) {
-            pkg = pkg.trim();
-            if (pkg.isEmpty()) continue;
-            if (!host && exec("/system/bin/pm", "enable", pkg).code != 0) {
-                left.append(pkg).append('\n');
-                out.add("couldn't turn on " + pkg + " (stopped by an apply that was cut off): tried again at the next start");
-                continue;
-            }
-            out.add("enabled  " + pkg + " (stopped by an apply that was cut off)");
-        }
-        if (left.length() == 0) heldFile.delete();
-        else write(heldFile, left.toString());
     }
 
     void remount(String mode) throws Exception {
@@ -2193,7 +2155,6 @@ public final class Engine {
     @SuppressWarnings("unchecked")
     int recover() throws Exception {
         if (!journalFile.exists()) {
-            releaseLeftHeld();
             out.add("nothing to recover");
             return 0;
         }
@@ -2219,7 +2180,6 @@ public final class Engine {
         write(stateFile, Json.write(j.get("state")));
         journalFile.delete();
         rm(prevDir);
-        releaseLeftHeld();   // after the files are back: the apps start on the files they had
         out.add(Boolean.TRUE.equals(j.get("trial")) ? "trial undone" : "unfinished apply rolled back");
         return 0;
     }

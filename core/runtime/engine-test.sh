@@ -173,13 +173,6 @@ check "... modb out again" "$(md5 $T/lib.a)" "$(md5 $R/system/lib/libtest.so)"
 echo "gear.park 0" > $T/gear.out
 eng apply
 check "nothing to change on /system: no gear needed" "0" "$rc"
-# apps an apply stopped while their files changed (pm disable lasts across restarts): an apply
-# cut off before it let them go leaves the list, and recover (the next start) turns them on
-printf 'dev.example.gpm\ndev.example.dipo\n' > $R/data/hmgapi/state/held.txt
-eng recover
-has "recover: the apps a cut-off apply stopped turned on again" "enabled  dev.example.gpm (stopped by an apply that was cut off)" "$out"
-has "... each" "enabled  dev.example.dipo" "$out"
-check "... the list gone" no "$([ -e $R/data/hmgapi/state/held.txt ] && echo yes || echo no)"
 unset HMGAPI_HMGAPID
 
 # ---- trial: undone by recover, or kept

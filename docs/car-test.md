@@ -315,7 +315,7 @@ Car on, foot on the brake, somewhere you can shift to R safely. Log capture runn
    screen, NEMESIS Manager, the HMG-API app); does the activity manager kill its process
    (`am_kill`, `am_proc_died` in the log); does the head unit reset; and does the
    install finish (its log ends with "installed", `engine status` clean, no
-   `state/journal.json`, no `state/held.txt`).
+   `state/journal.json`, and the held apps turned on again).
    - The app's Apply with a mod that changes an app (so apps are held).
    - The USB stick route (Engineering Mode > USB Copy > DSP > Update OTA), an update over
      an installed HMG-API: with the vehicle service running it refuses out of P, so
@@ -323,8 +323,7 @@ Car on, foot on the brake, somewhere you can shift to R safely. Log capture runn
    - NEMESIS Manager's install of an HMG-API mod package.
    HMG-API's own steps are built to survive a closed screen (the engine runs under
    hmgapid, and the installers ignore a closed pipe or hang-up) and a reset (each file
-   synced, then renamed; a cut-off apply rolled back at the next start, its held apps
-   turned on again). NEMESIS's own installs are not HMG-API's: report what you see to
+   synced, then renamed; a cut-off apply rolled back at the next start). NEMESIS's own installs are not HMG-API's: report what you see to
    NEMESIS too.
 
 ## Results
