@@ -356,6 +356,18 @@ else
     [ -n "$ROOT" ] || /system/bin/hmgapid sh "sh /data/hmgapi/app-pending.sh </dev/null >/dev/null 2>&1 &" >/dev/null 2>&1
     log "Android isn't up: the HMG-API app installs by itself once it is"
 fi
+# the hook map, checked on this car now if it isn't yet (hooks run only with a checked map, and
+# the zygote decides at the next start), and the Car Report when the map isn't verified: no app
+# needed (its tile needs the hooks), no adb, no NEMESIS. HMGAPI_FROM_USB: the report goes on the stick too.
+ICUSB=; [ "$HMGAPI_FROM_USB" = 1 ] && ICUSB=--usb
+if [ -z "$ROOT" ]; then
+    log "checking this car's hook map (this can take a minute)"
+    r=$(CLASSPATH=/system/framework/hmgapi-hook.jar ANDROID_ROOT=/system ANDROID_DATA=/data /system/bin/app_process /system/bin hmgapi.engine.Engine install-check $ICUSB 2>&1)
+    log "$r"
+elif [ -n "$HMGAPI_TEST_ENGINE" ]; then
+    r=$($HMGAPI_TEST_ENGINE install-check $ICUSB 2>&1)
+    log "$r"
+fi
 # NEMESIS's package list: HMG-API and its mods listed there too (not when NEMESIS runs this: it's listing it already)
 if [ "$HMGAPI_FROM_NEMESIS" != 1 ] && [ -x "$ROOT/system/xbin/nemesis" ]; then
     if [ -z "$ROOT" ]; then

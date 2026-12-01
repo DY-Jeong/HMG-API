@@ -81,7 +81,7 @@ toast "HMG-API $(cat "$P/VERSION" 2>/dev/null): installing..."
 # from /data: the stick may be pulled, and it may not allow running files
 rm -r "$STAGE" 2>/dev/null
 mkdir -p "${STAGE%/*}" && cp -r "$P" "$STAGE" || { toast "HMG-API: can't copy from the USB stick. Nothing was changed."; finish 1; }
-sh "$STAGE/install.sh" "$STAGE" > "$STAGE.log" 2>&1
+HMGAPI_FROM_USB=1 sh "$STAGE/install.sh" "$STAGE" > "$STAGE.log" 2>&1   # FROM_USB: the Car Report goes on the stick too
 rc=$?
 cp "$STAGE.log" "$U/HMGAPI/install.log" 2>/dev/null
 rm -r "$STAGE" "$STAGE.log" 2>/dev/null

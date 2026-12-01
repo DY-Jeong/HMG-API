@@ -212,6 +212,9 @@ echo "$(md5sum < $T/newfw | cut -c1-32) test new firmware" >> $P/stock.txt
 (cd $P && md5sum hmgapid lpatch app_process libhmgapi_hook.so hmgapi-hook.jar HmgApi.apk install.sh uninstall.sh lib.sh stock.txt app-pending.sh app-open.sh hook-check.sh boot.sh MAPS.md5 > MANIFEST)
 export HMGAPI_TEST_ENGINE=$T/bin/engine
 run $P/install.sh $P
+check "install: checks the hook map itself (no app, adb or NEMESIS needed to turn the hooks on)" "engine install-check" "$(calls | grep '^engine install-check' || true)"
+export HMGAPI_FROM_USB=1; run $P/install.sh $P; unset HMGAPI_FROM_USB
+check "... from the USB stick: the Car Report goes on the stick too" "engine install-check --usb" "$(calls | grep '^engine install-check' || true)"
 mkdir -p $R/data/hmgapi/state; echo '{"files": {}, "settings": {}}' > $R/data/hmgapi/state/files.json
 firmware_update; NEWFW=$(tree); calls >/dev/null
 
