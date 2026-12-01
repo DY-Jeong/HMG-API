@@ -80,7 +80,7 @@ F2=$(md5of $R/system/framework/framework.odex)
 rm $L
 eng map; has "another framework build: HMG-API's map doesn't fit" "hook map: mismatch" "$out"
 whole TEST.USA. "$F2"
-eng map; has "... the whole map made on this car stands in, probed, until checked" "hook map: probed for Test (usa 260507, mapped on this car), hooks off" "$out"
+eng map; has "... the whole map made on this car stands in, probed: on unchecked (its stock files match)" "hook map: probed for Test (usa 260507, mapped on this car), hooks on" "$out"
 printf '{"folder": "local", "files": {"/system/app/Test.odex": "%s", "/system/framework/framework.odex": "%s"}, "ok": true}\n' "$S" "$F2" > $D/state/map-check.json
 eng map; has "... checked on this car (verify-map): hooks on" "hook map: probed for Test (usa 260507, mapped on this car), hooks on" "$out"
 rm -r $D/maps/kia
@@ -143,7 +143,7 @@ public class X {
     eng map-car --write; has "--write with HMG-API's map fitting: says --local instead" "map-car --local\` adds the points it lacks" "$out"
     cp $T/fw2/dex/classes.dex $R/system/framework/framework.odex
     eng map-car --write; has "--write on a map that doesn't fit (mismatch): written, outside maps/" "written: /data/hmgapi/state/local-map.json (this car's own map, status probed, instead of kia/test/usa/260507" "$out"
-    eng map; has "... and used as this car's map" "(usa 260507, mapped on this car), hooks off" "$out"
+    eng map; has "... and used as this car's map" "(usa 260507, mapped on this car), hooks on" "$out"
     check "... maps/ untouched" "car.json framework.json test.json" "$(ls $M | tr '\n' ' ' | sed 's/ $//')"
 fi
 

@@ -21,6 +21,36 @@ import java.util.Map;
 final class MapCheck {
     private MapCheck() {}
 
+    /**
+     * engine install-check [--usb]: the installer's last step (install.sh), so an owner
+     * with no adb and no NEMESIS never needs the HMG-API app (whose tile needs the hooks).
+     * An unchecked map whose stock files match runs anyway (CarMap); it's checked now
+     * (read-only, as run), before the restart that starts the zygote, so one that doesn't
+     * resolve here is off from that start instead of hooking the wrong code. When the map
+     * isn't "verified", the Car Report too (--usb: also to the stick), what a maintainer
+     * needs to verify the map or make one. Never fails the install: always 0.
+     */
+    static int afterInstall(Engine e, boolean usb) {
+        try {
+            CarMap m = CarMap.load(e.root, e.facts, e.hmgapi);
+            if (!m.checkedHere && m.folder != null && !m.points.isEmpty()
+                    && ("mapped".equals(m.status) || "probed".equals(m.status))) {
+                e.out.add("this car's hook map isn't checked on it yet: checking it now");
+                run(e);
+                m = CarMap.load(e.root, e.facts, e.hmgapi);
+            }
+            e.out.add(m.describe());
+            if (!"verified".equals(m.status)) {
+                e.out.add(m.runnable ? "Car Report, so this car's map can be marked verified:"
+                        : "HMG-API's hooks stay off on this car for now. Car Report, for the maintainers:");
+                Report.run(e, usb);
+            }
+        } catch (Throwable t) {
+            e.out.add("install-check: " + t);
+        }
+        return 0;
+    }
+
     @SuppressWarnings("unchecked")
     static int run(Engine e) throws Exception {
         CarMap m = CarMap.load(e.root, e.facts, e.hmgapi);

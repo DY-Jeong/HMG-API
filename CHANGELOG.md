@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **HMG-API turns on without NEMESIS or adb on cars whose map isn't verified yet** (a 2024
+  Ioniq 5, US 260903, installed from a USB stick: no tile after restarts). Hooks ran with an
+  unverified (`mapped` or `probed`) map only after `engine verify-map` passed on the car, and
+  only the HMG-API app could run it, whose tile needs the hooks; NEMESIS owners got in through
+  NEMESIS Manager's Launch. Now a map whose stock files match the car runs unchecked, and only a
+  failed `verify-map` on that car turns it off ("Try unchecked maps" runs it even then). The
+  installer checks the map itself before the restart (`engine install-check`), and when the map
+  isn't verified or there's none it leaves a Car Report, on the USB stick too for a stick
+  install (`HMG-API reports`).
+
 - **A root service can read its own settings** (`HmgApi.settings()`, `saveSettings()`): the
   daemon sees such a service as root, so the client names its mod (`HMGAPI_MOD`).
 
