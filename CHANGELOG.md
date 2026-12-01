@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The Avante N (`CN7NPE`), Korea 260902, uses the Avante facelift's map, now from stock
+  files.** Its 18 stock files are the same as `maps/hyundai/cn7pe/kor/260902`'s, so
+  `CN7NPE.KOR.` joins that map's products. `tools/map-car.py` on the Avante N's stock
+  files maps all 393 points: the 40 the Car Report (#297) predated are no longer missing,
+  and the other points' names are the report's, now confirmed from the files (status
+  `mapped`). `SystemCheck` already knows `CN7NPE`.
 - **A root service can read its own settings** (`HmgApi.settings()`, `saveSettings()`): the
   daemon sees such a service as root, so the client names its mod (`HMGAPI_MOD`).
 
