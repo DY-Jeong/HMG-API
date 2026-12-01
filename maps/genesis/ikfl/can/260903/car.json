@@ -132,6 +132,8 @@
   "missing": {
     "dipo.carplay.disconnect": "found by an rc.5 Car Report on a car whose DiPO, GPM and iAP2 are EPP builds, not stock (#231): stock files or a Car Report from a stock car map it",
     "dipo.carplay.restart_bonjour": "found by an rc.5 Car Report on a car whose DiPO, GPM and iAP2 are EPP builds, not stock (#231): stock files or a Car Report from a stock car map it",
+    "dipo.service": "not confirmed on this DiPO build: map from stock files or a new Car Report before enabling",
+    "dipo.service.reset_usb": "not confirmed on this DiPO build: map from stock files or a new Car Report before enabling",
     "gpm.connection_manager": "found by an rc.5 Car Report on a car whose DiPO, GPM and iAP2 are EPP builds, not stock (#231): stock files or a Car Report from a stock car map it",
     "gpm.connection_manager.send_byebye": "found by an rc.5 Car Report on a car whose DiPO, GPM and iAP2 are EPP builds, not stock (#231): stock files or a Car Report from a stock car map it",
     "gpm.receiver_service.connect_wireless_session": "found by an rc.5 Car Report on a car whose DiPO, GPM and iAP2 are EPP builds, not stock (#231): stock files or a Car Report from a stock car map it",
