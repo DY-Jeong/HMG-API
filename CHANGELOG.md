@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A projection mod runs on a unit whose Wi-Fi chip hasn't been powered yet.** A mod asking
+  for the projection AP (`"wifi": {"projection": true}`, which brings the hotspot feature) and
+  needing `hmgapi.wifi` was refused on Korean units (`hmgapi.wifi.unpowered`: driver and
+  firmware, no stock hotspot), while one asking `"hotspot": true` ran. Both count now.
+
 - **HMG-API turns on without NEMESIS or adb on cars whose map isn't verified yet** (a 2024
   Ioniq 5, US 260903, installed from a USB stick: no tile after restarts). Hooks ran with an
   unverified (`mapped` or `probed`) map only after `engine verify-map` passed on the car, and

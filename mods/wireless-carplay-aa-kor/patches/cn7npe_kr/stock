@@ -1,0 +1,9 @@
+# The Korean Avante N (CN7NPE.KOR.0000.V039.001.260902), app fingerprints from the stock files
+# (the 2026-11-17 dump). The unit has the Wi-Fi chip's driver but no hotspot feature file, and
+# its featurexml.cfg deletes the hotspot and both wireless projection features at boot; HMG-API
+# adds them for this mod. No app files are replaced; the library recipes check their own
+# library's md5.
+HKMC_BtSettings.odex 31fa31cce337fbb0c8874531e203ce36
+HKMC_DiPO.odex bbda8ef8d0847cfb477d9725e12075a2
+HKMC_GPM.odex 6f0fe85bcf1930267734a614653dba11
+Iap2ServerApp.odex ca4df8f1034fa3991b4ea7c38d3e10c7

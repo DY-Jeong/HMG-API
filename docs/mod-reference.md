@@ -437,7 +437,7 @@ check for updates.
   `featurexml.cfg`. Where the stock file is there, HMG-API only comments out its
   `featurexml.cfg` line; where it isn't, HMG-API's own file goes in. Shared by every mod
   that asks, and back to stock when none does. Both asks can go together.
-  A mod that asks for the hotspot and lists `"features": ["hmgapi.wifi"]` in `"system"`
+  A mod that asks for the hotspot (or the projection AP, below) and lists `"features": ["hmgapi.wifi"]` in `"system"`
   also runs on a unit where the chip hasn't been seen yet but its driver, firmware and
   `com.hkmc.software.wifi.module` feature are there (`hmgapi.wifi.unpowered`): the mod
   turns it on. Once the chip has shown on SDIO, it's `hmgapi.wifi` for every mod. The

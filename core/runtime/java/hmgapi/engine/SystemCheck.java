@@ -40,8 +40,9 @@ import java.util.TreeSet;
  * hmgapi.wifi.unpowered (not seen, but the driver, firmware and wifi.module feature are
  * there and the stock hotspot feature isn't: the unit never powers the chip, so it may
  * be there; Korean units and some US trims). A mod that asks HMG-API for the hotspot
- * ("wifi": {"hotspot": true}) turns it on, so for that mod hmgapi.wifi.unpowered meets
- * hmgapi.wifi; once the chip has shown on SDIO, it's hmgapi.wifi for every mod.
+ * ("wifi": {"hotspot": true}, or {"projection": true}, which brings it) turns it on, so
+ * for that mod hmgapi.wifi.unpowered meets hmgapi.wifi; once the chip has shown on SDIO,
+ * it's hmgapi.wifi for every mod.
  *
  * "system" may also be a list of such objects: any one of them is enough, for
  * a mod that supports e.g. the US EV6 on 260507 and the Canadian Ioniq 5 on 260206.
@@ -324,11 +325,15 @@ public final class SystemCheck {
         return check(system, facts, false);
     }
 
-    /** does this mod.json ask HMG-API for the hotspot ("wifi": {"hotspot": true})? */
+    /**
+     * does this mod.json ask HMG-API for the hotspot ("wifi": {"hotspot": true}, or the projection
+     * AP, {"projection": true}, which brings the hotspot feature with it: Engine.wifiAsk)?
+     */
     @SuppressWarnings("unchecked")
     public static boolean asksHotspot(Map<String, Object> mod) {
         Object w = mod == null ? null : mod.get("wifi");
-        return w instanceof Map && Boolean.TRUE.equals(((Map<String, Object>) w).get("hotspot"));
+        return w instanceof Map && (Boolean.TRUE.equals(((Map<String, Object>) w).get("hotspot"))
+                || Boolean.TRUE.equals(((Map<String, Object>) w).get("projection")));
     }
 
     /** powersWifi: the mod asks for the hotspot, so a chip that's only unpowered will do (hmgapi.wifi.unpowered) */
