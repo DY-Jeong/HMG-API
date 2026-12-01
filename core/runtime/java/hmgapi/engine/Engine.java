@@ -23,6 +23,8 @@ import java.util.TreeMap;
  *
  *   engine plan                what would change, conflicts, restarts (writes nothing)
  *   engine apply [--trial]     build and install; --trial: undone at the next start unless kept
+ *                              (a change to /system only starts in P: Gear; --gear-unknown-ok
+ *                              when the car gives no gear reading)
  *   engine keep                keep a trial apply
  *   engine restore             every file and setting HMG-API changed back to stock
  *   engine status              files HMG-API owns: stock, mods, expected and live md5
@@ -70,6 +72,7 @@ public final class Engine {
     public static final String HMGAPI_API = HMGAPI_VERSION.replaceFirst("-.*$", "");
     final String root = env("HMGAPI_ROOT", "");
     final boolean host = "1".equals(env("HMGAPI_HOST", ""));
+    boolean gearUnknownOk;   // --gear-unknown-ok: the owner's go-ahead when the car gives no gear reading (Gear)
     final String lpatch = env("HMGAPI_LPATCH", "/system/bin/lpatch");
     /** How the enabled mods' hooks fit together (the same rules the zygote's loader uses). */
     HookPlan hookPlan() {
@@ -364,6 +367,7 @@ public final class Engine {
         for (int i = 1; i < args.length; i++) {
             if ("--trial".equals(args[i])) trial = true;
             else if ("--force".equals(args[i])) force = true;
+            else if (Gear.OVERRIDE.equals(args[i])) gearUnknownOk = true;
         }
         stateDir.mkdirs();
         boolean safeCmd = "safe".equals(cmd);   // never waits for another run (an apply can take minutes): Safe.run
@@ -395,7 +399,7 @@ public final class Engine {
         }
         if ("update-hmgapi".equals(cmd)) {
             if (args.length < 2) {
-                out.add("usage: engine update-hmgapi <zip> [--force]");
+                out.add("usage: engine update-hmgapi <zip> [--force] [--gear-unknown-ok]");
                 return 2;
             }
             return UsbUpdates.updateHmgApi(this, args[1], force);
@@ -448,7 +452,7 @@ public final class Engine {
             if (Safe.on(data)) out.add("safe mode is on (" + Safe.describe(data) + "): the mods' files change as planned, but none of them runs until it's off");
         }
         if (!restoreAll && !"plan".equals(cmd) && !"apply".equals(cmd)) {
-            out.add("usage: engine plan | apply [--trial] | keep | restore | status | recover | firmware-reset | install <zip|dir> | remove <id> | safe [on | off] | nemesis-sync | map | map-car [--local [--if-needed] | --write | --forget] | verify-map | install-check [--usb] | report [--usb] | boot-guard [reset] | usb-scan | update-hmgapi <zip> | publish-state | apps");
+            out.add("usage: engine plan | apply [--trial] [--gear-unknown-ok] | keep | restore | status | recover | firmware-reset | install <zip|dir> | remove <id> | safe [on | off] | nemesis-sync | map | map-car [--local [--if-needed] | --write | --forget] | verify-map | install-check [--usb] | report [--usb] | boot-guard [reset] | usb-scan | update-hmgapi <zip> | publish-state | apps");
             return 2;
         }
         Plan p = plan(restoreAll, force);
@@ -473,6 +477,11 @@ public final class Engine {
             out.add("nothing to do");
             if ("apply".equals(cmd)) LiveState.publish(this);   // a switch with no file change still reaches running apps
         } else {
+            // files on /system change (and apps may be held): only in P (Gear)
+            if (p.filesChange()) {
+                int g = Gear.check(this, restoreAll ? "the restore" : "the apply", gearUnknownOk);
+                if (g != 0) return g;
+            }
             rc = apply(p, trial);
             if (rc == 0) LiveState.publish(this);
         }
@@ -951,6 +960,14 @@ public final class Engine {
         Map<String, String> rebasedFrom = new TreeMap<String, String>();   // path -> what HMG-API had written (merges: checked after build)
         Map<String, String> held = new TreeMap<String, String>();   // path -> why: owned, left as it is (Target.held)
         boolean force;           // --force: owned files that aren't what HMG-API wrote are written again
+
+        /** what apply() writes on /system: a file that changes or goes back to stock */
+        boolean filesChange() throws IOException {
+            for (Target t : targets.values()) {
+                if (t.restore || !t.result.equals(owned(t.path)) || (force && !t.result.equals(md5(sys(t.path))))) return true;
+            }
+            return false;
+        }
 
         @SuppressWarnings("unchecked")
         boolean isEmpty() throws IOException {
@@ -2347,6 +2364,7 @@ public final class Engine {
         }
     }
 
+    /** The apps whose files change, stopped (pm disable) for the swap. Only in P: run() checked the gear first (Gear). */
     Set<String> hold(List<Target> changed) throws Exception {
         Set<String> held = new LinkedHashSet<String>();
         if (host || !"1".equals(getprop("sys.boot_completed"))) return held;
