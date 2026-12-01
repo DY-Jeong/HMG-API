@@ -52,8 +52,20 @@ fi
 
 # The guard on a fake sysfs: U is its root, the adapter (ipTIME A3000mini) sits at 1-1.
 U=$T/unit
+mkdir -p $T/bin
+# fake insmod: records its arguments, and bcmdhd shows up in /proc/modules unless INSMOD_FAIL
+cat > $T/bin/insmod << 'END'
+#!/bin/sh
+echo "$*" >> "$T/insmod.log"
+[ -z "$INSMOD_FAIL" ] || exit 1
+echo "bcmdhd 2711324 0 - Live 0xbf000000" > "$U/proc/modules"
+END
+printf '#!/bin/sh\necho "$*" >> "$T/setprop.log"\n' > $T/bin/setprop
+chmod +x $T/bin/insmod $T/bin/setprop
+export T U
 guard() {
-	USBGUARD_ROOT=$U USBGUARD_LOOPS=$1 HMGAPI_DATA=$T/data sh "$M/svc/usbguard.sh" > $T/guard.log 2>&1
+	USBGUARD_ROOT=$U USBGUARD_LOOPS=$1 HMGAPI_DATA=$T/data USBGUARD_INSMOD=$T/bin/insmod \
+		USBGUARD_SETPROP=$T/bin/setprop sh "$M/svc/usbguard.sh" > $T/guard.log 2>&1
 }
 mkdir -p $U/sys/module/tcc_dwc_otg/parameters $U/sys/devices/11980000.dwc_otg $U/sys/bus/usb/devices/1-1 \
 	$U/sys/class/net $U/proc/sys/kernel/random $T/data
@@ -90,4 +102,38 @@ check "counted again on the next boot" "boot-b 1" "$(cat $T/data/vbus-cycles)"
 rm -r $U/sys/bus/usb/devices/1-1
 guard 1
 check "adapter gone: port power control back on" 1 "$(cat $U/sys/module/tcc_dwc_otg/parameters/vbus_control_enable)"
+
+# the driver stays loaded (the stock HAL loads it only for Wi-Fi or the hotspot): after 3 s unloaded
+: > $U/proc/modules
+rm -f $T/insmod.log $T/setprop.log
+guard 3
+check "unloaded 3 s: not loaded yet" no "$([ -f $T/insmod.log ] && echo yes || echo no)"
+guard 4
+check "... then loaded with the HAL's arguments" "/system/wifi/bcmdhd.ko iface_name=wlan0 firmware_path=/data/misc/wifi/fw_bcmdhd.bin nvram_path=/data/misc/wifi/bcmdhd.cal clm_path=/system/wifi/89359.clm_blob" \
+	"$(sed "s#^$U##" $T/insmod.log)"
+check "... and the HAL told" "wlan.driver.status ok" "$(cat $T/setprop.log)"
+has "... logged" "bcmdhd loaded" "$(cat $T/guard.log)"
+guard 6
+check "loaded: not loaded again" 1 "$(wc -l < $T/insmod.log | tr -d ' ')"
+: > $U/proc/modules
+rm -f $T/insmod.log
+export INSMOD_FAIL=1
+guard 20
+unset INSMOD_FAIL
+check "a failing load: three tries, then none" 3 "$(wc -l < $T/insmod.log | tr -d ' ')"
+
+# the adapter drops off the port and stays off: one power cut (fake sleep: it goes at the 2nd second)
+echo "bcmdhd 2711324 0 - Live 0xbf000000" > $U/proc/modules
+mkdir -p $U/sys/bus/usb/devices/1-1 $U/sys/class/net/wlan0
+echo 0bda > $U/sys/bus/usb/devices/1-1/idVendor
+echo b812 > $U/sys/bus/usb/devices/1-1/idProduct
+echo boot-c > $U/proc/sys/kernel/random/boot_id
+printf '#!/bin/sh\nn=$(($(cat "$T/sleeps" 2>/dev/null || echo 0) + 1)); echo $n > "$T/sleeps"\n[ $n != 2 ] || rm -r "$U/sys/bus/usb/devices/1-1"\n' > $T/bin/sleep
+chmod +x $T/bin/sleep
+PATH=$T/bin:$PATH guard 9
+check "dropped off: one power cycle" "boot-c 1" "$(cat $T/data/vbus-cycles)"
+has "... logged" "adapter 1-1 dropped off the port: power-cycling the USB port (1/3)" "$(cat $T/guard.log)"
+rm -f $T/sleeps
+PATH=$T/bin:$PATH guard 12
+check "no adapter seen: no power cycle" "boot-c 1" "$(cat $T/data/vbus-cycles)"
 exit $fail

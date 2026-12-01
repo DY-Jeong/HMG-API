@@ -10,11 +10,24 @@
 #    The stock Wi-Fi HAL loads the driver only when Wi-Fi or the hotspot is turned on, long after
 #    the adapter enumerated, so this is the usual case. When bcmdhd is loaded, a known adapter is
 #    on the port and wlan0 hasn't appeared for 4 s, the port's power is cut for 2 s so the adapter
-#    starts over and binds. At most three times per boot, so a dead adapter can't keep cutting it.
+#    starts over and binds. An adapter that dropped off the port and didn't come back in 5 s gets
+#    the same power cut. At most three per boot, so a dead adapter can't keep cutting it.
+# 3. The driver stays loaded, so the kernel binds the adapter the moment it enumerates. Unbound,
+#    its usbfs node is open to the stock USB media and Android Auto stack, which probes it,
+#    shows "unsupported media device" and resets it over and over (the port's power flickers
+#    and the adapter wedges). The stock Wi-Fi HAL (KitKat libhardware_legacy) loads bcmdhd only
+#    when Wi-Fi or the hotspot turns on and unloads it when they turn off; it skips its own load
+#    while wlan.driver.status is ok and bcmdhd is in /proc/modules, so this loads it with the
+#    HAL's arguments and sets that. After the HAL unloads it, 3 s first: the HAL loading it
+#    straight back (Wi-Fi to hotspot) mustn't find a load of ours half done.
 S=${USBGUARD_ROOT:-}
 EN=$S/sys/module/tcc_dwc_otg/parameters/vbus_control_enable
 VBUS=$S/sys/devices/11980000.dwc_otg/vbus
 STATE=${HMGAPI_DATA:-/data/local/tmp}/vbus-cycles
+KO=$S/system/wifi/bcmdhd.ko
+KO_ARGS="iface_name=wlan0 firmware_path=/data/misc/wifi/fw_bcmdhd.bin nvram_path=/data/misc/wifi/bcmdhd.cal clm_path=/system/wifi/89359.clm_blob"
+INSMOD=${USBGUARD_INSMOD:-insmod}
+SETPROP=${USBGUARD_SETPROP:-setprop}
 # <vendor>:<product> the driver binds (rtw_usb_id_tbl, CONFIG_RTL8822B, with tools/patches/0005)
 IDS=" 0bda:b82c 0bda:b812 0bda:b81a 0bda:b820 0bda:b82b 0846:9055 0b05:1841 0b05:184c 13b1:0043"
 IDS="$IDS 2001:331c 2001:331e 2001:331f 2357:0115 2357:012d 2357:012e 2357:0138 7392:b822 7392:c822"
@@ -47,7 +60,7 @@ cycle() {
   fi
   [ "$n" -lt 3 ] || return 1
   echo "$boot $((n + 1))" > $STATE
-  log "adapter $1 on the port, bcmdhd loaded, no wlan0: power-cycling the USB port ($((n + 1))/3)"
+  log "$1: power-cycling the USB port ($((n + 1))/3)"
   echo 1 > $EN
   echo off > $VBUS
   sleep 2
@@ -59,10 +72,34 @@ cycle() {
   done
 }
 
+loaded() { grep -q '^bcmdhd ' $S/proc/modules; }
+
+# 3 s unloaded first (unl counts the seconds); three failed loads in a row and it stops trying
+preload() {
+  if loaded; then unl=0; return 0; fi
+  [ $fails -lt 3 ] || return 1
+  unl=$((unl + 1))
+  [ $unl -gt 3 ] || return 1
+  unl=0
+  if $INSMOD $KO $KO_ARGS && loaded; then
+    $SETPROP wlan.driver.status ok
+    fails=0
+    log "driver: bcmdhd loaded, so the adapter binds as it enumerates"
+  else
+    fails=$((fails + 1))
+    log "driver: loading bcmdhd failed ($fails/3)"
+  fi
+}
+
 stuck=0
 cool=0
+unl=0
+fails=0
+seen=
+away=0
 i=0
 while true; do
+  preload
   d=$(adapter)
   if [ -n "$d" ]; then want=0; else want=1; fi
   read -r cur < $EN
@@ -70,13 +107,23 @@ while true; do
     echo $want > $EN
     log "adapter guard: vbus_control_enable=$want${d:+ ($d)}"
   fi
+  if [ -n "$d" ]; then seen=$d; away=0; fi
   if [ $cool -gt 0 ]; then
     cool=$((cool - 1))   # after a power cycle, time for the adapter to enumerate and bind
-  elif [ -n "$d" ] && grep -q '^bcmdhd ' $S/proc/modules && [ ! -d $S/sys/class/net/wlan0 ]; then
+  elif [ -n "$d" ] && loaded && [ ! -d $S/sys/class/net/wlan0 ]; then
     stuck=$((stuck + 1))
     if [ $stuck -ge 4 ]; then
-      cycle $d
+      cycle "adapter $d on the port, bcmdhd loaded, no wlan0"
       stuck=0
+      cool=10
+    fi
+  elif [ -z "$d" ] && [ -n "$seen" ] && [ ! -e $S/sys/bus/usb/devices/$seen ]; then
+    # dropped off (a stock reset, or pulled): one power cut each time, nothing else on the port
+    away=$((away + 1))
+    if [ $away -ge 5 ]; then
+      cycle "adapter $seen dropped off the port"
+      seen=
+      away=0
       cool=10
     fi
   else

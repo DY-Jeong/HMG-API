@@ -19,12 +19,19 @@ Broadcom driver back.
 
 The `usbguard` service (root, from boot):
 
+- keeps the driver loaded, so the kernel binds the adapter the moment it enumerates. The stock
+  HAL loads `bcmdhd` only while Wi-Fi or the hotspot is on; an adapter with no driver is taken by
+  the stock USB media and Android Auto stack, which shows "unsupported media device" and resets
+  it again and again (on the car: the port's power flickering, the adapter never coming up). The
+  guard loads it with the HAL's arguments and sets `wlan.driver.status=ok`, so the HAL uses it as
+  loaded; after the HAL unloads it (Wi-Fi and hotspot off) it waits 3 s first;
 - keeps the kernel's USB port power control off while a supported adapter is on the port, so the
   stock CarPlay app's `resetUSB` doesn't cut the adapter's power;
 - power-cycles the port when `bcmdhd` is loaded, the adapter is on the port and `wlan0` hasn't
   appeared for 4 s: an RTL8812BU the USB core saw before its driver was loaded can stop answering
-  (`status:-110`, `Chip id is undefined`), and only a power cut brings it back. At most three
-  times per boot. If the hotspot failed to start meanwhile, turn it off and on again.
+  (`status:-110`, `Chip id is undefined`), and only a power cut brings it back. Also when the
+  adapter dropped off the port and didn't come back in 5 s. At most three times per boot. If the
+  hotspot failed to start meanwhile, turn it off and on again.
 
 Its log: `hmgapid service-log usbguard`.
 
