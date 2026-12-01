@@ -1,0 +1,11 @@
+{
+  "changes": [
+    {
+      "type": "add",
+      "path": "/system/wifi/bcmdhd.ko",
+      "src": "files/bcmdhd-rtl88x2bu.ko",
+      "mode": "644",
+      "stock": "4afacc8d2d3eb548e42bb82dadd0ef46"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+#!/bin/sh
+# Off-car test with the mod SDK: the driver goes in over the expected stock file only, the
+# hotspot and the service are planned, removing the mod gives the stock bytes back, and the
+# USB guard (svc/usbguard.sh) on a fake sysfs keeps port power control off and power-cycles a
+# wedged adapter at most three times per boot.
+#   HMGAPI_SDK=<sdk> [HMGAPI_MOD_BUILD=<built mod>] sh usb-wifi-rtl88x2bu/test.sh
+# With HMGAPI_CAR (tools/cars.py test) the driver also goes in over that car's stock bcmdhd.ko.
+set -e
+M=$(cd "$(dirname "$0")" && pwd)
+B=${HMGAPI_MOD_BUILD:-$M}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+R=$T/root
+. "${HMGAPI_SDK:?set HMGAPI_SDK to the unpacked mod SDK}/test/lib.sh"
+export HMGAPI_PRODUCT=CN7NPE.KOR.0000.V039.001.260902 HMGAPI_ONEBIN=cn7npe_kr
+sum() { md5sum < "$1" | cut -c1-32; }
+
+fresh() {
+	rm -rf $R; mkdir -p $R/system/wifi $R/system/onebin/cn7npe_kr $R/data/hmgapi/settings
+	printf 'ro.board.platform=tcc803x\n' > $R/props.txt
+	# as on the car: the unit deletes the hotspot feature at boot
+	printf -- '-/system/etc/permissions/com.hkmc.software.wifihotspot.xml\n' > $R/system/onebin/cn7npe_kr/featurexml.cfg
+	install_mod "$B"
+}
+HOTSPOT=$R/system/etc/permissions/com.hkmc.software.wifihotspot.xml
+
+fresh
+echo "not the expected stock driver" > $R/system/wifi/bcmdhd.ko
+ORIG=$(sum $R/system/wifi/bcmdhd.ko)
+eng apply; has "unknown stock driver refused" "$ORIG" "$out"
+check "... and left alone" "$ORIG" "$(sum $R/system/wifi/bcmdhd.ko)"
+printf '{"overrides":{"accept_baseline":[{"path":"/system/wifi/bcmdhd.ko","md5":"%s"}]}}\n' "$ORIG" \
+	> $R/data/hmgapi/settings/hmgapi.json
+eng plan; has "service planned" "usb-wifi-rtl88x2bu/usbguard as root, at boot" "$out"
+eng apply; check "apply" 0 $rc
+check "driver in place" "$(sum "$M/files/bcmdhd-rtl88x2bu.ko")" "$(sum $R/system/wifi/bcmdhd.ko)"
+check "hotspot feature on" yes "$([ -f $HOTSPOT ] && echo yes)"
+eng restore; check "restore" 0 $rc
+check "stock bytes back" "$ORIG" "$(sum $R/system/wifi/bcmdhd.ko)"
+check "hotspot feature off again" no "$([ -f $HOTSPOT ] && echo yes || echo no)"
+
+if S=$(car_tree) && [ -f "$S/wifi/bcmdhd.ko" ]; then
+	fresh
+	cp "$S/wifi/bcmdhd.ko" $R/system/wifi/bcmdhd.ko
+	[ ! -f "$S/onebin/cn7npe_kr/featurexml.cfg" ] || cp "$S/onebin/cn7npe_kr/featurexml.cfg" $R/system/onebin/cn7npe_kr/
+	STOCK=$(sum $R/system/wifi/bcmdhd.ko)
+	eng apply; check "apply over $HMGAPI_CAR_ID's stock driver" 0 $rc
+	check "... driver in place" "$(sum "$M/files/bcmdhd-rtl88x2bu.ko")" "$(sum $R/system/wifi/bcmdhd.ko)"
+	eng restore; check "... stock driver back" "$STOCK" "$(sum $R/system/wifi/bcmdhd.ko)"
+else
+	echo "no stock tree with wifi/bcmdhd.ko (car test skipped)"
+fi
+
+# The guard on a fake sysfs: U is its root, the adapter (ipTIME A3000mini) sits at 1-1.
+U=$T/unit
+guard() {
+	USBGUARD_ROOT=$U USBGUARD_LOOPS=$1 HMGAPI_DATA=$T/data sh "$M/svc/usbguard.sh" > $T/guard.log 2>&1
+}
+mkdir -p $U/sys/module/tcc_dwc_otg/parameters $U/sys/devices/11980000.dwc_otg $U/sys/bus/usb/devices/1-1 \
+	$U/sys/class/net $U/proc/sys/kernel/random $T/data
+echo 0bda > $U/sys/bus/usb/devices/1-1/idVendor
+echo b812 > $U/sys/bus/usb/devices/1-1/idProduct
+echo 1 > $U/sys/module/tcc_dwc_otg/parameters/vbus_control_enable
+echo on > $U/sys/devices/11980000.dwc_otg/vbus
+echo boot-a > $U/proc/sys/kernel/random/boot_id
+: > $U/proc/modules
+
+guard 1
+check "adapter on the port: port power control off" 0 "$(cat $U/sys/module/tcc_dwc_otg/parameters/vbus_control_enable)"
+check "... driver not loaded: no power cycle" no "$([ -f $T/data/vbus-cycles ] && echo yes || echo no)"
+
+echo "bcmdhd 2711324 0 - Live 0xbf000000" > $U/proc/modules
+mkdir $U/sys/class/net/wlan0
+guard 5
+check "wlan0 up: no power cycle" no "$([ -f $T/data/vbus-cycles ] && echo yes || echo no)"
+
+rmdir $U/sys/class/net/wlan0
+guard 5
+check "wedged adapter: one power cycle" "boot-a 1" "$(cat $T/data/vbus-cycles)"
+has "... logged" "power-cycling the USB port (1/3)" "$(cat $T/guard.log)"
+check "... port powered again" on "$(cat $U/sys/devices/11980000.dwc_otg/vbus)"
+check "... power control back off" 0 "$(cat $U/sys/module/tcc_dwc_otg/parameters/vbus_control_enable)"
+
+echo "boot-a 3" > $T/data/vbus-cycles
+guard 5
+check "three per boot at most" "boot-a 3" "$(cat $T/data/vbus-cycles)"
+echo boot-b > $U/proc/sys/kernel/random/boot_id
+guard 5
+check "counted again on the next boot" "boot-b 1" "$(cat $T/data/vbus-cycles)"
+
+rm -r $U/sys/bus/usb/devices/1-1
+guard 1
+check "adapter gone: port power control back on" 1 "$(cat $U/sys/module/tcc_dwc_otg/parameters/vbus_control_enable)"
+exit $fail
