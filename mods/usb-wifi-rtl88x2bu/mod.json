@@ -1,0 +1,17 @@
+{
+  "id": "usb-wifi-rtl88x2bu",
+  "name": "USB Wi-Fi (RTL88x2BU) for the Avante N",
+  "version": "1.0.0",
+  "hmgapi": ">=1.1.0-rc.3",
+  "authors": ["DY-Jeong"],
+  "license": "AGPL-3.0",
+  "description": "Runs the head unit's Wi-Fi on a Realtek RTL8812BU/RTL8822BU USB adapter (ipTIME A3000mini, TP-Link Archer T3U and others) in the USB port, in place of the built-in Broadcom chip. Replaces the Broadcom Wi-Fi driver with a Realtek one under the same name, so the stock hotspot and Wi-Fi settings drive the adapter; removing the mod restores it. Turn ADB over USB off before plugging in the adapter, and pull the adapter before turning it back on.",
+  "system": [
+    { "model": ["CN7NPE"], "region": "KOR", "firmware": "260902", "platform": "tcc803x" }
+  ],
+  "wifi": { "hotspot": true },
+  "services": [
+    { "name": "usbguard", "script": "svc/usbguard.sh", "user": "root", "start": "boot", "restart": true }
+  ],
+  "logs": { "tags": ["WifiHW", "SoftapController", "WifiStateMachine", "hostapd"] }
+}

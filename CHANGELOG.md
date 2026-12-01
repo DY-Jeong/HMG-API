@@ -41,6 +41,11 @@
   files maps all 395 points (with #392's two DiPO points): the 40 the Car Report (#297) predated are no longer missing,
   and the other points' names are the report's, now confirmed from the files (status
   `mapped`). `SystemCheck` already knows `CN7NPE`.
+- **USB Wi-Fi on the Avante N (CN7NPE KOR 260902)**: `mods/usb-wifi-rtl88x2bu` runs the unit's
+  Wi-Fi on an RTL8812BU/8822BU USB adapter by replacing the stock `bcmdhd.ko` with the Realtek
+  driver built under that name (as #104 for the RTL8811AU), with a reproducible build from pinned
+  sources (`tools/build-driver.sh`) and a USB guard that keeps the port powered and power-cycles a
+  wedged adapter. Not tested on a car yet.
 - **A root service can read its own settings** (`HmgApi.settings()`, `saveSettings()`): the
   daemon sees such a service as root, so the client names its mod (`HMGAPI_MOD`).
 - **The stock copy is on storage before the wrapper goes in.** The installer makes
