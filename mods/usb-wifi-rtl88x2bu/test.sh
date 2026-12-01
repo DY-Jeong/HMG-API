@@ -43,7 +43,7 @@ if S=$(car_tree) && [ -f "$S/wifi/bcmdhd.ko" ]; then
 	cp "$S/wifi/bcmdhd.ko" $R/system/wifi/bcmdhd.ko
 	[ ! -f "$S/onebin/cn7npe_kr/featurexml.cfg" ] || cp "$S/onebin/cn7npe_kr/featurexml.cfg" $R/system/onebin/cn7npe_kr/
 	STOCK=$(sum $R/system/wifi/bcmdhd.ko)
-	eng apply; check "apply over $HMGAPI_CAR_ID's stock driver" 0 $rc
+	eng apply; check "apply over the car tree's stock driver" 0 $rc
 	check "... driver in place" "$(sum "$M/files/bcmdhd-rtl88x2bu.ko")" "$(sum $R/system/wifi/bcmdhd.ko)"
 	eng restore; check "... stock driver back" "$STOCK" "$(sum $R/system/wifi/bcmdhd.ko)"
 else
