@@ -106,6 +106,11 @@ final class SettingsTab {
         owner("Ambient light", "Mods that change the ambient light put your colour or theme and brightness back when they let "
                 + "go; a change you make in the car's menu becomes the one they put back. Turn this on to keep every mod off the light.",
                 "Block mod light control", "block_ambient_light", false, null);
+        owner("Gear override (no P)", "For a car with no P, such as a manual gearbox: HMG-API's restarts, applies, installs and "
+                + "updates only start in P, so they never start on such a car. With this on they go on without P, and the parked "
+                + "state goes by the power and doors alone. Before each, stop the car, put the parking brake on and keep out of "
+                + "reverse until it's done. Mods still see the car's real gear.",
+                "Go on without P", "gear_override", false, null);
         parkRule();
     }
 
@@ -120,7 +125,7 @@ final class SettingsTab {
     void parkRule() {
         Ui.text(page, "When the car is parked", 21, true, Ui.TEXT);
         Ui.text(page, "Mods can tidy up when you park and leave: Wireless CarPlay + Android Auto ends the phone's session, "
-                + "so your phone lets go of the car. Each choice also needs the car off and in P. The head unit stays on for a while "
+                + "so your phone lets go of the car. Each choice also needs the car off and in P (or the gear override on). The head unit stays on for a while "
                 + "after you switch off, so \"All doors closed\" is already true while you sit in the car. Switching the car on again "
                 + "lets the mods bring things back.", 16, false, Ui.GREY);
         final LinearLayout list = Ui.column(a);

@@ -69,7 +69,8 @@ fail() {
 # override. No reading (no hmgapid yet, as on a first install, or its vehicle service isn't up):
 # a warning to keep the car in P, and on: these routes (USB stick, NEMESIS, adb) have no one to
 # ask, and the owner who started it is the override. HMGAPI_HMGAPID: a stand-in, for off-car
-# tests (with ROOT and none, no check).
+# tests (with ROOT and none, no check). The owner's gear override (settings/allow/gear_override,
+# for a car with no P such as a manual gearbox): not in P goes on too, with a warning.
 gear_gate() {
     local what=$1 h=${HMGAPI_HMGAPID:-} g=
     if [ -z "$h" ]; then
@@ -77,9 +78,13 @@ gear_gate() {
         h=/system/bin/hmgapid
     fi
     [ -x "$h" ] && set -- $("$h" vehicle gear.park 2>/dev/null) && [ "$1" = gear.park ] && g=$2
+    if [ "$g" != 1 ] && [ -f "$ROOT/data/hmgapi/settings/allow/gear_override" ]; then
+        log "warning: not in P (or no gear reading), going on: the gear override is on. Keep the car stopped, parking brake on and out of reverse until $what is done"
+        return 0
+    fi
     case "$g" in
         1) log "in P: keep the car in P until $what is done" ;;
-        0) log "FAIL: the car isn't in P, and $what only starts in P (shifting into reverse while it runs can cut it off half done). Shift to P, stay there, and start again. Nothing was changed."
+        0) log "FAIL: the car isn't in P, and $what only starts in P (shifting into reverse while it runs can cut it off half done). Shift to P, stay there, and start again. Nothing was changed. A car with no P (manual gearbox): HMG-API Settings > Vehicle > Gear override."
            exit 75 ;;
         *) log "warning: the gear can't be read, so HMG-API can't check that the car is in P: keep it in P until $what is done" ;;
     esac

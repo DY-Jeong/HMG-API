@@ -12,6 +12,12 @@ package hmgapi.engine;
  * service isn't up yet, or the car's map has no gear point): refused unless the owner says
  * to go on (--gear-unknown-ok), the warning plus override. hmgapid's reboot and the
  * installers (lib.sh, gear_gate) answer with the same exit codes.
+ *
+ * A car with no P (a manual gearbox: its gear never reads P) has the owner's gear override
+ * (settings/allow/gear_override: HMG-API app, Settings > Vehicle, or hmgapid allow
+ * gear_override on): not in P or no reading, the step goes on with a warning to keep the car
+ * stopped on the parking brake and out of reverse. The gear.park reading mods get stays as the
+ * car says.
  */
 final class Gear {
     private Gear() {}
@@ -19,6 +25,11 @@ final class Gear {
     static final int NOT_PARKED = 75;
     static final int UNKNOWN = 76;
     static final String OVERRIDE = "--gear-unknown-ok";
+    static final String SWITCH = "settings/allow/gear_override";
+
+    static boolean overridden(Engine e) {
+        return new java.io.File(e.data, SWITCH).isFile();
+    }
 
     /** 1 in P, 0 not in P, -1 no reading. Off-car: HMGAPI_HMGAPID (a stand-in), else in P. */
     static int read(Engine e) {
@@ -53,9 +64,15 @@ final class Gear {
             e.out.add("in P     keep the car in P until " + what + " is done");
             return 0;
         }
+        if (overridden(e)) {
+            e.out.add("warning: " + (g == 0 ? "the car isn't in P" : "the gear can't be read") + ", going on: the gear override is "
+                    + "on (for a car with no P). Keep the car stopped, parking brake on and out of reverse until " + what + " is done.");
+            return 0;
+        }
         if (g == 0) {
             e.out.add("refused: the car isn't in P, and " + what + " only starts in P (shifting into reverse while it runs "
-                    + "can cut it off half done). Shift to P, stay there, and start it again. Nothing was changed.");
+                    + "can cut it off half done). Shift to P, stay there, and start it again. Nothing was changed. A car with no P "
+                    + "(manual gearbox): HMG-API Settings > Vehicle > Gear override.");
             return NOT_PARKED;
         }
         if (unknownOk) {

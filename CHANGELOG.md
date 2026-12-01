@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A car with no P (manual gearbox) can restart, apply and install.** On a Korean Avante N
+  (6-speed manual) `getGearPStatus` is never 1, so every P check refused (exit 75) with no way
+  on. The owner's switch `allow gear_override` (Settings > Vehicle > Gear override, or the
+  "No P (manual gearbox)" button when one is refused) makes `hmgapid reboot`, `engine
+  apply`/`restore`/`update-hmgapi`, the installers' `gear_gate`, the boot steps' restart and the
+  stick's wait warn and go on (keep the car stopped, parking brake on, out of reverse); the
+  "parked" event and Home Wi-Fi's own P checks take it too (Home Wi-Fi still not while moving).
+  What mods read as `gear.park`, and mod commands that need P (charge door, startup notice),
+  stay as they were.
+
 - **A projection mod runs on a unit whose Wi-Fi chip hasn't been powered yet.** A mod asking
   for the projection AP (`"wifi": {"projection": true}`, which brings the hotspot feature) and
   needing `hmgapi.wifi` was refused on Korean units (`hmgapi.wifi.unpowered`: driver and

@@ -220,6 +220,8 @@ public final class Hub {
         } catch (Throwable t) {
             g = -1;
         }
+        // a car with no P (manual gearbox): the owner's gear override lets "parked" go by the power and doors alone
+        if (g != 1 && new java.io.File(ALLOW + "gear_override").isFile()) g = 1;
         synchronized (Hub.class) {
             parking.rule = parkRule();
             parking.park = g;

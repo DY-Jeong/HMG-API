@@ -41,7 +41,7 @@ trap '' HUP PIPE INT TERM
 sleep 8
 rm -rf /storage/upgrade/*
 sync
-while [ -x /system/bin/hmgapid ]; do
+while [ -x /system/bin/hmgapid ] && [ ! -f /data/hmgapi/settings/allow/gear_override ]; do   # a car with no P: the owner's override
     set -- $(/system/bin/hmgapid vehicle gear.park 2>/dev/null)
     [ "$1 $2" = "gear.park 0" ] || break
     sleep 5

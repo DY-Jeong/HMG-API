@@ -45,6 +45,7 @@ restart_when_parked() {
             case $1 in gear.park) g=$2 ;; power) p=$2 ;; parked) k=$2 ;; esac
             shift 2
         done
+        [ "$g" != 1 ] && [ -f $D/settings/allow/gear_override ] && g=1   # a car with no P: the owner's gear override
         case $g in
             1) unread=0; inp=$((inp + 1)) ;;
             0) unread=0; inp=0 ;;

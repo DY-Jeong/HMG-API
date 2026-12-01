@@ -13,6 +13,10 @@ import android.content.DialogInterface;
  * plus override (the owner says the car is in P, and the step runs with --gear-unknown-ok).
  * hmgapid's reboot and the engine check again (hmgapi.engine.Gear: exit codes 75 and 76), so
  * a shift between the check here and the step still stops it.
+ *
+ * A car with no P (a manual gearbox) never reads P: the "not in P" dialog has a button for the
+ * owner's gear override (hmgapid allow gear_override, also Settings > Vehicle), and with it on,
+ * the steps go on here and in the engine, hmgapid and the installers, with a warning.
  */
 final class Park {
     private Park() {}
@@ -20,6 +24,7 @@ final class Park {
     static final int NOT_PARKED = 75;
     static final int UNKNOWN = 76;
     static final String OVERRIDE = "--gear-unknown-ok";
+    static final String SWITCH = "gear_override";
     static final String STAY = "Keep the car in P until it's done.";
 
     interface Go {
@@ -33,17 +38,30 @@ final class Park {
             @Override
             Integer work() throws Exception {
                 Hmgapid.Result r = Hmgapid.call("vehicle", "gear.park");
-                return r.code == 0 ? parse(r.output) : -1;
+                int g = r.code == 0 ? parse(r.output) : -1;
+                if (g != 1 && overridden()) return 2;
+                return g;
             }
 
             @Override
             void done(Integer g, Exception e) {
                 int v = e != null || g == null ? -1 : g;
                 if (v == 1) go.go(false);
-                else if (v == 0) notParked(a, what);
+                else if (v == 2) go.go(true);
+                else if (v == 0) notParked(a, what, go);
                 else unknown(a, what, go);
             }
         }.start(a);
+    }
+
+    /** the owner's gear override (hmgapid allow gear_override) is on */
+    static boolean overridden() {
+        try {
+            Hmgapid.Result r = Hmgapid.call("allow", SWITCH);
+            return r.code == 0 && r.output.trim().equals("on");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** hmgapid's answer, "gear.park 1" ("-" when the car didn't answer): 1, 0, or -1 */
@@ -56,11 +74,46 @@ final class Park {
         return -1;
     }
 
-    static void notParked(Activity a, String what) {
+    static void notParked(final Activity a, final String what, final Go go) {
         new AlertDialog.Builder(a).setTitle("Shift to P first")
                 .setMessage(what + " only starts with the car in P: shifting into reverse while it runs can cut it off "
                         + "half done, and a restart takes the reverse camera's picture away for about a minute. Nothing was changed.")
-                .setPositiveButton("OK", null).show();
+                .setPositiveButton("OK", null)
+                .setNeutralButton("No P (manual gearbox)", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        confirmOverride(a, what, go);
+                    }
+                }).show();
+    }
+
+    /** the owner's gear override for a car with no P: asked, saved (hmgapid allow), then the step */
+    static void confirmOverride(final Activity a, final String what, final Go go) {
+        new AlertDialog.Builder(a).setTitle("Turn the gear override on?")
+                .setMessage("For a car with no P, such as a manual gearbox. HMG-API then goes on with restarts, applies, installs "
+                        + "and updates without P. Before each: stop the car, put the parking brake on and keep out of reverse until "
+                        + "it's done. Mods still see the car's real gear. Turn it off in Settings > Vehicle.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Turn on and go on", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        new Ui.Job<Hmgapid.Result>() {
+                            @Override
+                            Hmgapid.Result work() throws Exception {
+                                return Hmgapid.call("allow", SWITCH, "on");
+                            }
+
+                            @Override
+                            void done(Hmgapid.Result r, Exception e) {
+                                if (e != null || r.code != 0) {
+                                    android.widget.Toast.makeText(a, "Couldn't save it", android.widget.Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                if (go != null) go.go(true);
+                            }
+                        }.start(a);
+                    }
+                }).show();
     }
 
     static void unknown(Activity a, final String what, final Go go) {
@@ -84,7 +137,7 @@ final class Park {
     static boolean refused(Activity a, Hmgapid.Result r, String what, Go retry) {
         if (r == null) return false;
         if (r.code == NOT_PARKED) {
-            notParked(a, what);
+            notParked(a, what, retry);
             return true;
         }
         if (r.code == UNKNOWN) {

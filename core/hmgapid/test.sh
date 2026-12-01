@@ -325,7 +325,7 @@ import os, socket, sys
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 s.bind("\0" + sys.argv[1]); s.listen(4); s.settimeout(30)
 held = []
-for _ in range(9):
+for _ in range(11):
     try: c, _ = s.accept()
     except socket.timeout: break
     line = c.makefile().readline()
@@ -352,6 +352,10 @@ check "reboot: in P, restarts" "0 restarting" "$(set +e; o=$(run app reboot); ec
 echo 0 > "$T/gear"
 check "reboot: not in P, refused" 75 "$(code app reboot)"
 check "reboot: not in P, refused even with the override" 75 "$(code app reboot --gear-unknown-ok)"
+check "allow: the HMG-API app turns the gear override on" on "$(run app allow gear_override on)"
+check "reboot: not in P, the owner's gear override on: restarts" "0" "$(code app reboot)"
+run app allow gear_override off >/dev/null
+check "reboot: not in P, gear override off again: refused" 75 "$(code app reboot)"
 printf 'demo charge_door\n' > "$T/mod/root/state/commands.txt"
 check "vehicle-do: a declared command passed on with the mod" "ok do demo charge_door open" "$(run mod vehicle-do charge_door open)"
 check "vehicle-do: undeclared refused" 13 "$(code mod vehicle-do wheel_heat on)"
@@ -387,7 +391,7 @@ check "park-rule: a mod's app can't" 13 "$(code mod park-rule closed)"
 check "park-rule: the HMG-API app can" closed "$(run app park-rule closed)"
 check "park-rule: back to door" door "$(run root park-rule door)"
 kill $VP 2>/dev/null || true; wait $VP 2>/dev/null || true
-check "vehicle: nothing reached the service for refused asks (5, and the 3 restarts' gear)" 8 "$(wc -l < "$T/vehicle.req" | tr -d ' ')"
+check "vehicle: nothing reached the service for refused asks (5, and the 5 restarts' gear)" 10 "$(wc -l < "$T/vehicle.req" | tr -d ' ')"
 
 : > "$T/mod/root/state/apps.txt"
 check "mod turned off: its app is anyone again" 13 "$(code mod whoami)"

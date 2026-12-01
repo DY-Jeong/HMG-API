@@ -1794,13 +1794,21 @@ static int gear_park(void)
 /* A restart only in P: it takes the reverse camera's picture away for about a minute (Android
    shows it on these units), and a driver may be about to reverse. Not in P: refused (75), no
    override. No reading: refused (76) unless the caller says to go on, after asking the owner
-   (the HMG-API app) or deciding it can't (boot.sh waits instead). */
+   (the HMG-API app) or deciding it can't (boot.sh waits instead). The owner's gear override
+   (settings/allow/gear_override, for a car with no P such as a manual gearbox): goes on with a
+   warning either way. */
 static int op_reboot(int fd, int unknown_ok)
 {
     char *a[] = { REBOOT, 0 };
+    unsigned long long st[16];
     int g = gear_park();
+    if (g != 1 && x_stat64(ROOTDIR "/settings/allow/gear_override", st) == 0) {
+        say(fd, "warning: not in P (or no gear reading), going on: the gear override is on. Keep the car stopped, parking brake on.\n");
+        g = 1;
+    }
     if (g == 0) {
-        say(fd, "not restarting: the car isn't in P (a restart takes the reverse camera's picture away for about a minute). Shift to P first.\n");
+        say(fd, "not restarting: the car isn't in P (a restart takes the reverse camera's picture away for about a minute). Shift to P first "
+                "(a car with no P: allow gear_override on).\n");
         return 75;
     }
     if (g < 0 && !unknown_ok) {
@@ -1959,8 +1967,9 @@ static int op_allow(int fd, int argc, char **argv)
     unsigned long long st[16];
     if (seq(argv[1], "commands_reset") && argc == 3 && seq(argv[2], "on")) return forget_answers(fd);
     if (!seq(argv[1], "startup_notice") && !seq(argv[1], "block_ambient_light") && !seq(argv[1], "trust_commands")
-        && !seq(argv[1], "ota_updates") && !seq(argv[1], "home_wifi") && !seq(argv[1], "testing_maps") && !seq(argv[1], "no_local_points") && !answer_name(argv[1])) {
-        say(fd, "unknown switch (startup_notice, block_ambient_light, trust_commands, ota_updates, home_wifi, testing_maps, no_local_points, cmd.<mod>.<command>, "
+        && !seq(argv[1], "ota_updates") && !seq(argv[1], "home_wifi") && !seq(argv[1], "testing_maps") && !seq(argv[1], "no_local_points")
+        && !seq(argv[1], "gear_override") && !answer_name(argv[1])) {
+        say(fd, "unknown switch (startup_notice, block_ambient_light, trust_commands, ota_updates, home_wifi, testing_maps, no_local_points, gear_override, cmd.<mod>.<command>, "
                 "nocmd.<mod>.<command>, commands_reset)\n");
         return 2;
     }

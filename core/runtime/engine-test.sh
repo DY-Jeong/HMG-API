@@ -173,6 +173,18 @@ check "... modb out again" "$(md5 $T/lib.a)" "$(md5 $R/system/lib/libtest.so)"
 echo "gear.park 0" > $T/gear.out
 eng apply
 check "nothing to change on /system: no gear needed" "0" "$rc"
+# a car with no P (manual gearbox): the owner's gear override
+rm $R/data/hmgapi/mods/modb/.disabled
+mkdir -p $R/data/hmgapi/settings/allow && touch $R/data/hmgapi/settings/allow/gear_override
+eng apply
+check "not in P, with the owner's gear override: applied" 0 $rc
+has "... with the warning" "going on: the gear override is on" "$out"
+check "... modb back in" "$(md5 $T/lib.ab)" "$(md5 $R/system/lib/libtest.so)"
+rm $R/data/hmgapi/settings/allow/gear_override
+touch $R/data/hmgapi/mods/modb/.disabled
+echo "gear.park 1" > $T/gear.out
+eng apply
+check "... modb out again (in P)" "$(md5 $T/lib.a)" "$(md5 $R/system/lib/libtest.so)"
 unset HMGAPI_HMGAPID
 
 # ---- trial: undone by recover, or kept

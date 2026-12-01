@@ -167,6 +167,10 @@ check "gear_gate: no hmgapid (a first install): a warning, and on" "0|1" "$rc|$(
 check "... in install.log too" "yes" "$(grep -q 'keep it in P until the install is done' "$T/gear.log" && echo yes || echo no)"
 set +e; out=$(env ROOT="$T" LOG="$T/gear.log" $SH -c ". $PWD/lib.sh; gear_gate 'the install'; echo went on" 2>&1); rc=$?; set -e
 check "gear_gate: off-car with no stand-in: no check" "0|went on" "$rc|$out"
+echo "gear.park 0" > "$T/gear.out"
+mkdir -p "$T/data/hmgapi/settings/allow" && touch "$T/data/hmgapi/settings/allow/gear_override"; G
+check "gear_gate: not in P, the owner's gear override on: a warning, and on" "0|1|1" "$rc|$(echo "$out" | grep -c 'going on: the gear override is on')|$(echo "$out" | grep -c 'went on')"
+rm -f "$T/data/hmgapi/settings/allow/gear_override"
 
 # boot.sh: an apply that was cut off (or a trial) is rolled back, then one restart, in the
 # background once the car is parked (never holding the boot). A recover that fails part-way
