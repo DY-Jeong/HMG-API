@@ -41,7 +41,7 @@ the parts that change the car's own apps stay off, and the app says which.
 | Hyundai Elantra (`CN7PE`) | USA | 260507 | made on an owner's car by HMG-API's own mapper (391 of 391 hook points, from an rc.5 Car Report, #252); waiting for a check on a car |
 | Hyundai Elantra N 2024 (`CN7NPE`) | USA | 260903 | made on an owner's car by HMG-API's own mapper (351 of 351 hook points, #254); waiting for a check on a car |
 | Hyundai Kona (`OSPE`) | USA | 260903 | made on an owner's car by HMG-API's own mapper (351 of 351 hook points, #257); waiting for a check on a car |
-| Hyundai Avante facelift (`CN7PE`) | Korea | 260902 | made on an owner's car by HMG-API's own mapper (351 of 351 hook points, #297); waiting for a check on a car |
+| Hyundai Avante facelift (`CN7PE`), Avante N (`CN7NPE`) | Korea | 260902 | 395 of 395 hook points found in an Avante N's stock files; the Avante facelift's 18 stock files are the same, and its Car Report (#297) agrees point for point; waiting for a check on a car |
 | Hyundai Ioniq 6 | Korea | 260902 | made on an owner's car by HMG-API 1.0.2's mapper (333 of 351 hook points; 3 of them wait for a newer Car Report to confirm them, #310); waiting for a check on a car |
 | Hyundai Creta Electric (`SU2IEV`) | India | 260430 | made on an owner's car by HMG-API's own mapper (351 of 351 hook points, #325); waiting for a check on a car |
 | Kia Niro EV (`SG225EV`) | Canada | 260206 | made on an owner's car by HMG-API's own mapper (351 of 351 hook points, #261); waiting for a check on a car |

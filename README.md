@@ -58,6 +58,7 @@ and the install starts again from the new firmware's
 | Kia EV6 | Korea | 260902 | from a Car Report, waiting for a check on a car |
 | Hyundai Elantra (`CN7PE`) | USA | 260507 | from a Car Report, waiting for a check on a car |
 | Hyundai Elantra N 2024 (`CN7NPE`) | USA | 260903 | from a Car Report, waiting for a check on a car |
+| Hyundai Avante facelift (`CN7PE`), Avante N (`CN7NPE`) | Korea | 260902 | from stock files, waiting for a check on a car |
 | Hyundai Kona (`OSPE`) | USA | 260903 | from a Car Report, waiting for a check on a car |
 | Kia Niro EV (`SG225EV`) | Canada | 260206 | from a Car Report, waiting for a check on a car |
 | Kia K3 | Korea | 260902 | from a Car Report, waiting for a check on a car |
