@@ -15,7 +15,8 @@ Broadcom driver back.
 1. Turn ADB over USB off before plugging the adapter in (both use the same port), and pull the
    adapter before turning it back on.
 2. Install the mod and restart the head unit.
-3. Plug the adapter in and turn the hotspot on.
+3. Plug the adapter in. Leave Wi-Fi idle for wireless projection, or enable the stock Wi-Fi
+   client to join an external network.
 
 The `usbguard` service (root, from boot):
 
@@ -29,9 +30,17 @@ The `usbguard` service (root, from boot):
   stock CarPlay app's `resetUSB` doesn't cut the adapter's power;
 - power-cycles the port when `bcmdhd` is loaded, the adapter is on the port and `wlan0` hasn't
   appeared for 4 s: an RTL8812BU the USB core saw before its driver was loaded can stop answering
-  (`status:-110`, `Chip id is undefined`), and only a power cut brings it back. Also when the
-  adapter dropped off the port and didn't come back in 5 s. At most three times per boot. If the
-  hotspot failed to start meanwhile, turn it off and on again;
+  (`status:-110`, `Chip id is undefined`), and only a power cut brings it back. At most three cycles per
+  boot. Unplugging the adapter does not cycle VBUS or spend a recovery attempt;
+- logs `bcmdhd` unloads and `wlan0 up (mac=...)` / `wlan0 gone` on transitions. At appearance it
+  fills an empty `wifi.info.macaddress` from `bcmdhd`'s `mac_address_read`, falling back to the
+  interface address. An existing property is never overwritten;
+- asks Android for the projection AP when `wlan0` appears (including reinsertion). The guard uses
+  `WifiAp ensure-projection` (HMG-API 1.1.0-rc.8 or later), which leaves an active AP or an
+  enabled/saved Wi-Fi client alone. Failures get up to five attempts, 3 s apart, without blocking
+  port monitoring. `setprop persist.hmgapi.usbwifi.auto_ap 0` disables this mod's AP recovery;
+  set it to `1` before the next insertion to re-enable. The mod does not declare `wifi.projection`:
+  the engine's independent boot request would not honor this switch;
 - moves the hotspot off a congested channel, as the stock framework does only for US units
   (`WifiStateMachine` TXOP watch: the Broadcom driver's free airtime, then a channel switch
   announcement). Every second it reads the driver's `/proc/net/rtl88x2bu/wlan0/hmg_csa`
@@ -46,6 +55,12 @@ The `usbguard` service (root, from boot):
 
 Its log: `hmgapid service-log usbguard`.
 
+In the stock Android Auto app (`com.google.android.projection.sink`, HKMC_GPM), two direct hooks
+filter `StartReceiver.onReceive` and `GalReceiverService.onStartCommand` to suppress the
+charging-only notice for the listed USB Wi-Fi adapters. A matching USB device extra is required;
+phones, storage and other USB devices follow the stock path. HMG-API reports these direct hooks
+as undeclared; neither method has a named hook point.
+
 ## Adapters
 
 RTL8812BU/RTL8822BU, USB ids in `svc/usbguard.sh` (the driver's own table plus
@@ -53,11 +68,11 @@ RTL8812BU/RTL8822BU, USB ids in `svc/usbguard.sh` (the driver's own table plus
 v3, ASUS USB-AC53 Nano/AC55 B1, D-Link DWA-181/182/183, Edimax EW-7822ULC/UTC, NETGEAR A6150,
 TRENDnet TEW-808UBM, Linksys WUSB3600 v2.
 
-## Not tested on a car yet
+## Vehicle verification
 
 The driver was built and checked off the car (the car's vermagic, every symbol it needs exported
 by the car's kernel config, the module name `bcmdhd`, the HAL's parameters), and the same driver
-under its own name ran on a CN7NPE KOR 260902. Under the stock HAL it has not run yet. To check on
+under its own name ran on a CN7NPE KOR 260902. The stock Wi-Fi client was confirmed to join an external network on the car. To check on
 the car: the hotspot comes up on the adapter, 2.4 and 5 GHz (KR channels), the power cycle on a
 wedged adapter, wired CarPlay/Android Auto next to it, and wireless CarPlay/Android Auto. The
 channel switch was tested only on a fake `/proc` (`test.sh`): on the car, whether the phone keeps

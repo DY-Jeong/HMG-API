@@ -10,8 +10,7 @@
 #    The stock Wi-Fi HAL loads the driver only when Wi-Fi or the hotspot is turned on, long after
 #    the adapter enumerated, so this is the usual case. When bcmdhd is loaded, a known adapter is
 #    on the port and wlan0 hasn't appeared for 4 s, the port's power is cut for 2 s so the adapter
-#    starts over and binds. An adapter that dropped off the port and didn't come back in 5 s gets
-#    the same power cut. At most three per boot, so a dead adapter can't keep cutting it.
+#    starts over and binds. Never cycle an empty port. At most three per boot, so a dead adapter can't keep cutting it.
 # 3. The driver stays loaded, so the kernel binds the adapter the moment it enumerates. Unbound,
 #    its usbfs node is open to the stock USB media and Android Auto stack, which probes it,
 #    shows "unsupported media device" and resets it over and over (the port's power flickers
@@ -36,6 +35,9 @@ KO_ARGS="iface_name=wlan0 firmware_path=/data/misc/wifi/fw_bcmdhd.bin nvram_path
 INSMOD=${USBGUARD_INSMOD:-insmod}
 SETPROP=${USBGUARD_SETPROP:-setprop}
 GETPROP=${USBGUARD_GETPROP:-getprop}
+WIFIAP=${USBGUARD_WIFIAP:-wifiap}
+WLAN=$S/sys/class/net/wlan0
+MAC_PARAM=$S/sys/module/bcmdhd/parameters/mac_address_read
 CSA=$S/proc/net/rtl88x2bu
 # <vendor>:<product> the driver binds (rtw_usb_id_tbl, CONFIG_RTL8822B, with tools/patches/0005)
 IDS=" 0bda:b82c 0bda:b812 0bda:b81a 0bda:b820 0bda:b82b 0846:9055 0b05:1841 0b05:184c 13b1:0043"
@@ -85,12 +87,14 @@ loaded() { grep -q '^bcmdhd ' $S/proc/modules; }
 
 # 3 s unloaded first (unl counts the seconds); three failed loads in a row and it stops trying
 preload() {
-  if loaded; then unl=0; return 0; fi
+  if loaded; then was_loaded=1; unl=0; return 0; fi
+  if [ $was_loaded = 1 ]; then log "driver: bcmdhd unloaded"; was_loaded=0; fi
   [ $fails -lt 3 ] || return 1
   unl=$((unl + 1))
   [ $unl -gt 3 ] || return 1
   unl=0
   if $INSMOD $KO $KO_ARGS && loaded; then
+    was_loaded=1
     $SETPROP wlan.driver.status ok
     fails=0
     log "driver: bcmdhd loaded, so the adapter binds as it enumerates"
@@ -98,6 +102,56 @@ preload() {
     fails=$((fails + 1))
     log "driver: loading bcmdhd failed ($fails/3)"
   fi
+}
+
+wifiap() { CLASSPATH=/system/framework/hmgapi-hook.jar app_process /system/bin hmgapi.engine.WifiAp "$@"; }
+
+# WifiAp may wait 15 s for Android. Do not stall the USB power guard or CSA polling.
+ap_attempt() {
+  if result=$("$WIFIAP" ensure-projection 2>&1); then
+    log "projection AP: $result"
+    return 0
+  fi
+  log "projection AP: attempt $1/5 failed: $result"
+  return 1
+}
+
+ap_poll() {
+  if [ -n "$ap_pid" ]; then
+    kill -0 "$ap_pid" 2>/dev/null && return
+    if wait "$ap_pid"; then
+      [ "$ap_edge" != "$edge" ] || tries=0
+    elif [ "$ap_edge" = "$edge" ]; then
+      ap_wait=3
+    fi
+    ap_pid=
+  fi
+  [ $wlan_up = 1 ] && [ $tries -gt 0 ] || return
+  if [ $ap_wait -gt 0 ]; then ap_wait=$((ap_wait - 1)); return; fi
+  if [ "$("$GETPROP" persist.hmgapi.usbwifi.auto_ap)" = 0 ]; then tries=0; return; fi
+  ap_edge=$edge
+  ap_attempt $((6 - tries)) &
+  ap_pid=$!
+  tries=$((tries - 1))
+}
+
+wlan_poll() {
+  if [ ! -d "$WLAN" ]; then
+    if [ $wlan_up = 1 ]; then wlan_up=0; log "wlan0 gone"; tries=0; fi
+    return
+  fi
+  [ $wlan_up = 0 ] || return
+  wlan_up=1
+  mac=
+  [ ! -r "$MAC_PARAM" ] || read -r mac < "$MAC_PARAM"
+  if [ -z "$mac" ] && [ -r "$WLAN/address" ]; then read -r mac < "$WLAN/address"; fi
+  log "wlan0 up (mac=${mac:-unknown})"
+  if [ -n "$mac" ] && [ -z "$("$GETPROP" wifi.info.macaddress)" ]; then
+    "$SETPROP" wifi.info.macaddress "$mac" && log "set wifi.info.macaddress=$mac"
+  fi
+  edge=$((edge + 1))
+  tries=5
+  ap_wait=0
 }
 
 prop() {
@@ -153,8 +207,11 @@ stuck=0
 cool=0
 unl=0
 fails=0
-seen=
-away=0
+was_loaded=0
+wlan_up=0
+ap_pid=
+edge=0
+tries=0
 csa_wait=3
 low=0
 csa_cfg=
@@ -162,6 +219,8 @@ i=0
 while true; do
   preload
   csa_poll
+  wlan_poll
+  ap_poll
   d=$(adapter)
   if [ -n "$d" ]; then want=0; else want=1; fi
   read -r cur < $EN
@@ -169,23 +228,13 @@ while true; do
     echo $want > $EN
     log "adapter guard: vbus_control_enable=$want${d:+ ($d)}"
   fi
-  if [ -n "$d" ]; then seen=$d; away=0; fi
   if [ $cool -gt 0 ]; then
     cool=$((cool - 1))   # after a power cycle, time for the adapter to enumerate and bind
   elif [ -n "$d" ] && loaded && [ ! -d $S/sys/class/net/wlan0 ]; then
     stuck=$((stuck + 1))
-    if [ $stuck -ge 4 ]; then
+    if [ $stuck -gt 4 ]; then
       cycle "adapter $d on the port, bcmdhd loaded, no wlan0"
       stuck=0
-      cool=10
-    fi
-  elif [ -z "$d" ] && [ -n "$seen" ] && [ ! -e $S/sys/bus/usb/devices/$seen ]; then
-    # dropped off (a stock reset, or pulled): one power cut each time, nothing else on the port
-    away=$((away + 1))
-    if [ $away -ge 5 ]; then
-      cycle "adapter $seen dropped off the port"
-      seen=
-      away=0
       cool=10
     fi
   else
@@ -195,3 +244,5 @@ while true; do
   [ "$loops" = 0 ] || [ $i -lt $loops ] || break
   sleep 1
 done
+# Finite host-test loop: collect the last attempt before returning.
+[ -z "$ap_pid" ] || wait "$ap_pid" || :
