@@ -1,7 +1,7 @@
 {
   "id": "usb-wifi-rtl88x2bu",
   "name": "USB Wi-Fi (RTL88x2BU) for the Avante N",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "hmgapi": ">=1.1.0-rc.3",
   "authors": ["DY-Jeong"],
   "license": "AGPL-3.0",

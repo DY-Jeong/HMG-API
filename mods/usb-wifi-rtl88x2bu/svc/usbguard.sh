@@ -20,6 +20,13 @@
 #    while wlan.driver.status is ok and bcmdhd is in /proc/modules, so this loads it with the
 #    HAL's arguments and sets that. After the HAL unloads it, 3 s first: the HAL loading it
 #    straight back (Wi-Fi to hotspot) mustn't find a load of ours half done.
+# 4. The stock framework's TXOP watch and channel switch (WifiStateMachine handleTxopPoll), which
+#    it only runs when the hotspot's country is US. While the hotspot runs on the adapter, the
+#    free airtime on its channel (txop, from the driver's hmg_csa: 100 - CLM busy %) is read every
+#    second; below wifi.hotspot.txop_threshold (30) wifi.hotspot.txop_count (3) times in a row,
+#    the AP moves on by the stock map (1 6 11, 36 157 44 149 at 40 MHz) after a channel switch
+#    announcement to its stations, then rests 30 s. First reading 3 s after the hotspot starts.
+#    persist.hmgapi.usbwifi.csa=0 turns it off.
 S=${USBGUARD_ROOT:-}
 EN=$S/sys/module/tcc_dwc_otg/parameters/vbus_control_enable
 VBUS=$S/sys/devices/11980000.dwc_otg/vbus
@@ -28,6 +35,8 @@ KO=$S/system/wifi/bcmdhd.ko
 KO_ARGS="iface_name=wlan0 firmware_path=/data/misc/wifi/fw_bcmdhd.bin nvram_path=/data/misc/wifi/bcmdhd.cal clm_path=/system/wifi/89359.clm_blob"
 INSMOD=${USBGUARD_INSMOD:-insmod}
 SETPROP=${USBGUARD_SETPROP:-setprop}
+GETPROP=${USBGUARD_GETPROP:-getprop}
+CSA=$S/proc/net/rtl88x2bu
 # <vendor>:<product> the driver binds (rtw_usb_id_tbl, CONFIG_RTL8822B, with tools/patches/0005)
 IDS=" 0bda:b82c 0bda:b812 0bda:b81a 0bda:b820 0bda:b82b 0846:9055 0b05:1841 0b05:184c 13b1:0043"
 IDS="$IDS 2001:331c 2001:331e 2001:331f 2357:0115 2357:012d 2357:012e 2357:0138 7392:b822 7392:c822"
@@ -91,15 +100,68 @@ preload() {
   fi
 }
 
+prop() {
+  v=$($GETPROP "$1" 2>/dev/null)
+  case $v in ''|*[!0-9]*) echo "$2" ;; *) echo "$v" ;; esac
+}
+
+# the stock map: "<ch> <bw> <offset>" for hmg_csa (bw 1: 40 MHz, offset 1: secondary channel above)
+next_ch() {
+  case $1 in
+  1) echo "6 0 0" ;; 6) echo "11 0 0" ;; 11) echo "1 0 0" ;;
+  36) echo "157 1 1" ;; 44) echo "149 1 1" ;; 149) echo "36 1 1" ;; 157) echo "44 1 1" ;;
+  *) return 1 ;;
+  esac
+}
+
+csa_poll() {
+  ap=
+  for f in $CSA/*/hmg_csa; do
+    [ -f "$f" ] && read -r l < "$f" || continue
+    case " $l " in *" ap=1 "*) ap=$f; break ;; esac
+  done
+  if [ -z "$ap" ]; then csa_wait=3; low=0; csa_cfg=; return 0; fi
+  if [ -z "$csa_cfg" ]; then
+    csa_cfg=on
+    [ "$($GETPROP persist.hmgapi.usbwifi.csa 2>/dev/null)" != 0 ] || csa_cfg=off
+    thr=$(prop wifi.hotspot.txop_threshold 30)
+    cnt=$(prop wifi.hotspot.txop_count 3)
+  fi
+  [ $csa_cfg = on ] || return 0
+  if [ $csa_wait -gt 0 ]; then csa_wait=$((csa_wait - 1)); return 0; fi
+  ch= txop=
+  for kv in $l; do
+    case $kv in ch=*) ch=${kv#ch=} ;; txop=*) txop=${kv#txop=} ;; esac
+  done
+  case $txop in ''|*[!0-9]*) return 0 ;; esac
+  if [ $txop -ge $thr ]; then low=0; return 0; fi
+  low=$((low + 1))
+  log "channel watch: txop $txop on ch $ch ($low/$cnt)"
+  [ $low -ge $cnt ] || return 0
+  low=0
+  csa_wait=30
+  if ! n=$(next_ch $ch); then
+    log "channel watch: ch $ch is busy but not in the switch map"
+  elif echo "$n" > $ap; then
+    log "channel watch: ch $ch is busy, moved the hotspot to ch ${n%% *}"
+  else
+    log "channel watch: moving the hotspot from ch $ch to ${n%% *} failed"
+  fi
+}
+
 stuck=0
 cool=0
 unl=0
 fails=0
 seen=
 away=0
+csa_wait=3
+low=0
+csa_cfg=
 i=0
 while true; do
   preload
+  csa_poll
   d=$(adapter)
   if [ -n "$d" ]; then want=0; else want=1; fi
   read -r cur < $EN

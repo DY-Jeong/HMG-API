@@ -18,7 +18,7 @@
 | `rtl88x2bu-0004-hide-usbfs-node-while-bound.patch` | the stock Android Auto stack doesn't open the adapter's usbfs node while the driver has it |
 | `rtl88x2bu-0005-bind-more-rtl8822bu-adapters.patch` | more RTL8812BU/8822BU product ids sold in Korea (ipTIME A3000 family) |
 | `rtl88x2bu-0006-hmg-api-bcmdhd.patch` | HMG-API: the module is named `bcmdhd` (`CONFIG_HMG_BCMDHD`), takes the stock Wi-Fi HAL's insmod arguments (`iface_name`, `firmware_path`, `nvram_path`, `clm_path`, read-only `mac_address_read` with the adapter's address), answers the stock hostapd's `add_ie` private command, and starts in the KR regulatory domain |
-
+| `rtl88x2bu-0007-hmg-api-ap-channel-switch.patch` | HMG-API: `/proc/net/rtl88x2bu/<if>/hmg_csa` reports the AP's channel and free airtime (100 − PHY CLM busy %) and moves the AP to a written channel; AP channel changes send a channel switch announcement (`CONFIG_SPCT_CH_SWITCH`) instead of dropping the stations, and later beacon updates from hostapd get the new channel |
 0001 and 0003–0005 are the HMG-Seogaemo patches (`kernel/usb-wifi/patches`), unchanged. Its 0002
 (interface `rtwlan%d`) is left out: the stock HAL drives `wlan0`. 0006's `add_ie` handler is the
 one from Open-HMG/HMG-API#104 (RTL8811AU), moved to this driver.
@@ -39,5 +39,5 @@ unrenamed driver (`88x2bu.ko`) ran on a CN7NPE KOR 260902 in November 2026.
 
 Two builds in a row on WSL Ubuntu (`HMGAPI_USBWIFI_LOCAL=1`, host GCC 15 with
 `HOSTCFLAGS="-O2 -std=gnu89 -fcommon"` for the 3.18 host programs) gave the same bytes:
-SHA-256 `8219949eb692defe276d8af6421eb1021e61555816b472b7dfcb6b82744fa08d`, MD5
-`47f02975c5759922c4750e2d5c2ccc40`. The Docker build (Ubuntu 20.04) has not been run yet.
+SHA-256 `55ed82448a20a1cf84dd3a8185ab8b5b7291c17ceedc8412d2a87030510eab00`, MD5
+`10d4b68b5bfc0906c9290766e30d3912`. The Docker build (Ubuntu 20.04) has not been run yet.

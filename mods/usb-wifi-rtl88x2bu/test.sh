@@ -61,11 +61,12 @@ echo "$*" >> "$T/insmod.log"
 echo "bcmdhd 2711324 0 - Live 0xbf000000" > "$U/proc/modules"
 END
 printf '#!/bin/sh\necho "$*" >> "$T/setprop.log"\n' > $T/bin/setprop
-chmod +x $T/bin/insmod $T/bin/setprop
+printf '#!/bin/sh\nsed -n "s/^$1=//p" "$T/props" 2>/dev/null\n' > $T/bin/getprop
+chmod +x $T/bin/insmod $T/bin/setprop $T/bin/getprop
 export T U
 guard() {
 	USBGUARD_ROOT=$U USBGUARD_LOOPS=$1 HMGAPI_DATA=$T/data USBGUARD_INSMOD=$T/bin/insmod \
-		USBGUARD_SETPROP=$T/bin/setprop sh "$M/svc/usbguard.sh" > $T/guard.log 2>&1
+		USBGUARD_SETPROP=$T/bin/setprop USBGUARD_GETPROP=$T/bin/getprop sh "$M/svc/usbguard.sh" > $T/guard.log 2>&1
 }
 mkdir -p $U/sys/module/tcc_dwc_otg/parameters $U/sys/devices/11980000.dwc_otg $U/sys/bus/usb/devices/1-1 \
 	$U/sys/class/net $U/proc/sys/kernel/random $T/data
@@ -136,4 +137,33 @@ has "... logged" "adapter 1-1 dropped off the port: power-cycling the USB port (
 rm -f $T/sleeps
 PATH=$T/bin:$PATH guard 12
 check "no adapter seen: no power cycle" "boot-c 1" "$(cat $T/data/vbus-cycles)"
+
+# channel watch: the driver's hmg_csa (a plain file here, so a switch overwrites it)
+mkdir -p $T/fast $U/proc/net/rtl88x2bu/wlan0
+printf '#!/bin/sh\n' > $T/fast/sleep; chmod +x $T/fast/sleep
+H=$U/proc/net/rtl88x2bu/wlan0/hmg_csa
+ap() { echo "ap=1 ch=$1 bw=$2 offset=$3 sta=1 clm=$((100 - $4)) txop=$4" > $H; }
+ap 6 0 0 80
+PATH=$T/fast:$PATH guard 10
+check "free channel: stays" "ap=1 ch=6 bw=0 offset=0 sta=1 clm=20 txop=80" "$(cat $H)"
+ap 6 0 0 20
+PATH=$T/fast:$PATH guard 5
+check "busy 3 s, right after the hotspot came up: stays" "ap=1 ch=6 bw=0 offset=0 sta=1 clm=80 txop=20" "$(cat $H)"
+PATH=$T/fast:$PATH guard 6
+check "busy 3 polls in a row: 6 -> 11" "11 0 0" "$(cat $H)"
+has "... logged" "ch 6 is busy, moved the hotspot to ch 11" "$(cat $T/guard.log)"
+ap 36 2 1 10
+PATH=$T/fast:$PATH guard 7
+check "5 GHz: 36 -> 157 at 40 MHz" "157 1 1" "$(cat $H)"
+ap 6 0 0 20
+echo "wifi.hotspot.txop_threshold=15" > $T/props
+PATH=$T/fast:$PATH guard 10
+check "the stock threshold prop" "ap=1 ch=6 bw=0 offset=0 sta=1 clm=80 txop=20" "$(cat $H)"
+echo "persist.hmgapi.usbwifi.csa=0" > $T/props
+PATH=$T/fast:$PATH guard 10
+check "turned off" "ap=1 ch=6 bw=0 offset=0 sta=1 clm=80 txop=20" "$(cat $H)"
+rm -f $T/props
+echo "ap=0 ch=6 bw=0 offset=0 sta=0 clm=80 txop=20" > $H
+PATH=$T/fast:$PATH guard 10
+check "no hotspot: stays" "ap=0 ch=6 bw=0 offset=0 sta=0 clm=80 txop=20" "$(cat $H)"
 exit $fail

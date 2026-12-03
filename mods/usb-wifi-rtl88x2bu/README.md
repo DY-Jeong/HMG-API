@@ -31,7 +31,18 @@ The `usbguard` service (root, from boot):
   appeared for 4 s: an RTL8812BU the USB core saw before its driver was loaded can stop answering
   (`status:-110`, `Chip id is undefined`), and only a power cut brings it back. Also when the
   adapter dropped off the port and didn't come back in 5 s. At most three times per boot. If the
-  hotspot failed to start meanwhile, turn it off and on again.
+  hotspot failed to start meanwhile, turn it off and on again;
+- moves the hotspot off a congested channel, as the stock framework does only for US units
+  (`WifiStateMachine` TXOP watch: the Broadcom driver's free airtime, then a channel switch
+  announcement). Every second it reads the driver's `/proc/net/rtl88x2bu/wlan0/hmg_csa`
+  (`txop` = 100 − the channel's busy percentage from the PHY's CLM); when `txop` stays below
+  `wifi.hotspot.txop_threshold` (default 30) `wifi.hotspot.txop_count` (default 3) times in a
+  row, the AP moves by the stock map (1→6→11→1; 36→157, 44→149, 149→36, 157→44 at 40 MHz), the
+  stations are told with a channel switch announcement first, and it waits 30 s before watching
+  again. First reading 3 s after the hotspot comes up. `setprop persist.hmgapi.usbwifi.csa 0`
+  turns it off (read when the hotspot starts). hostapd isn't told: the driver keeps the new
+  channel in the beacons hostapd sends later. Phones that ignore the announcement drop and
+  reconnect on the new channel.
 
 Its log: `hmgapid service-log usbguard`.
 
@@ -48,7 +59,9 @@ The driver was built and checked off the car (the car's vermagic, every symbol i
 by the car's kernel config, the module name `bcmdhd`, the HAL's parameters), and the same driver
 under its own name ran on a CN7NPE KOR 260902. Under the stock HAL it has not run yet. To check on
 the car: the hotspot comes up on the adapter, 2.4 and 5 GHz (KR channels), the power cycle on a
-wedged adapter, wired CarPlay/Android Auto next to it, and wireless CarPlay/Android Auto.
+wedged adapter, wired CarPlay/Android Auto next to it, and wireless CarPlay/Android Auto. The
+channel switch was tested only on a fake `/proc` (`test.sh`): on the car, whether the phone keeps
+wireless Android Auto through it, and whether the CLM figure tracks real congestion.
 
 While the mod is on, the built-in Broadcom Wi-Fi isn't used.
 

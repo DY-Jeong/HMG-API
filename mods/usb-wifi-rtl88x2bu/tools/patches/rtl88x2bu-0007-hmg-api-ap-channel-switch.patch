@@ -1,0 +1,215 @@
+diff --git a/Makefile b/Makefile
+index f84c6e9..f2aa3db 100755
+--- a/Makefile
++++ b/Makefile
+@@ -1466,6 +1466,9 @@ ifeq ($(CONFIG_HMG_BCMDHD), y)
+ # the stock Wi-Fi HAL loads, checks and unloads it under the name bcmdhd.
+ MODULE_NAME := bcmdhd
+ ccflags-y += -DCONFIG_HMG_BCMDHD -DCONFIG_APPEND_VENDOR_IE_ENABLE
++# An AP channel change tells the stations with a channel switch announcement
++# instead of dropping them.
++ccflags-y += -DCONFIG_SPCT_CH_SWITCH
+ endif
+ endif
+ 
+diff --git a/core/rtw_ap.c b/core/rtw_ap.c
+index 2ec750a..71f614b 100644
+--- a/core/rtw_ap.c
++++ b/core/rtw_ap.c
+@@ -3896,6 +3896,78 @@ int rtw_ap_inform_ch_switch(_adapter *padapter, u8 new_ch, u8 ch_offset)
+ 	return ret;
+ }
+ 
++#ifdef CONFIG_HMG_BCMDHD
++/*
++ * Channel the AP was moved to by rtw_hmg_csa() (0: the one hostapd set up). hostapd doesn't
++ * know about the move, and every beacon update it sends (rtw_add_beacon) restarts the BSS on the
++ * channel in its IEs, dropping the stations; rtw_hmg_csa_fix_ies() puts the new channel in them.
++ */
++static u8 hmg_csa_ch, hmg_csa_bw, hmg_csa_offset;
++
++void rtw_hmg_csa_reset(void)
++{
++	hmg_csa_ch = 0;
++}
++
++int rtw_hmg_csa(_adapter *adapter, u8 ch, u8 bw, u8 offset)
++{
++	struct mlme_ext_priv *mlmeext = &adapter->mlmeextpriv;
++
++	if (!MLME_IS_AP(adapter) || !MLME_IS_ASOC(adapter))
++		return -EINVAL;
++	if (rtw_chset_search_ch(adapter_to_chset(adapter), ch) < 0
++		|| (bw != CHANNEL_WIDTH_20 && bw != CHANNEL_WIDTH_40))
++		return -EINVAL;
++	if (bw == CHANNEL_WIDTH_20)
++		offset = HAL_PRIME_CHNL_OFFSET_DONT_CARE;
++
++	hmg_csa_ch = ch;
++	hmg_csa_bw = bw;
++	hmg_csa_offset = offset;
++	if (rtw_change_bss_chbw_cmd(adapter, RTW_CMDF_WAIT_ACK, BIT(adapter->iface_id), 0, ch, bw, offset) != _SUCCESS) {
++		hmg_csa_ch = 0;
++		return -EIO;
++	}
++	/* what the channel/bandwidth decision actually picked */
++	hmg_csa_ch = mlmeext->cur_channel;
++	hmg_csa_bw = mlmeext->cur_bwmode;
++	hmg_csa_offset = mlmeext->cur_ch_offset;
++	RTW_INFO(FUNC_ADPT_FMT" hmg csa: ch %u bw %u offset %u\n", FUNC_ADPT_ARG(adapter)
++		, hmg_csa_ch, hmg_csa_bw, hmg_csa_offset);
++	return 0;
++}
++
++void rtw_hmg_csa_fix_ies(u8 *ies, uint ies_len)
++{
++	u8 *p = ies, *end = ies + ies_len;
++
++	if (!hmg_csa_ch)
++		return;
++	for (; p + 2 <= end && p + 2 + p[1] <= end; p += 2 + p[1]) {
++		switch (p[0]) {
++		case _DSSET_IE_:
++			if (p[1] >= 1)
++				p[2] = hmg_csa_ch;
++			break;
++		case _HT_ADD_INFO_IE_:
++			if (p[1] < 2)
++				break;
++			p[2] = hmg_csa_ch;
++			/* secondary channel offset (SCA 1, SCB 3) and STA channel width */
++			p[3] &= ~0x07;
++			if (hmg_csa_bw == CHANNEL_WIDTH_40)
++				p[3] |= (hmg_csa_offset == HAL_PRIME_CHNL_OFFSET_LOWER ? 1 : 3) | BIT(2);
++			break;
++		case EID_VHTOperation:
++			/* 20/40 MHz: the HT operation IE has the channel */
++			if (p[1] >= 3)
++				p[2] = p[3] = p[4] = 0;
++			break;
++		}
++	}
++}
++#endif /* CONFIG_HMG_BCMDHD */
++
+ int rtw_sta_flush(_adapter *padapter, bool enqueue)
+ {
+ 	_irqL irqL;
+diff --git a/include/rtw_ap.h b/include/rtw_ap.h
+index 9fcaf0e..7220756 100644
+--- a/include/rtw_ap.h
++++ b/include/rtw_ap.h
+@@ -67,6 +67,11 @@ void ap_sta_info_defer_update(_adapter *padapter, struct sta_info *psta);
+ u8 ap_free_sta(_adapter *padapter, struct sta_info *psta, bool active, u16 reason, bool enqueue);
+ int rtw_sta_flush(_adapter *padapter, bool enqueue);
+ int rtw_ap_inform_ch_switch(_adapter *padapter, u8 new_ch, u8 ch_offset);
++#ifdef CONFIG_HMG_BCMDHD
++int rtw_hmg_csa(_adapter *adapter, u8 ch, u8 bw, u8 offset);
++void rtw_hmg_csa_reset(void);
++void rtw_hmg_csa_fix_ies(u8 *ies, uint ies_len);
++#endif
+ void start_ap_mode(_adapter *padapter);
+ void stop_ap_mode(_adapter *padapter);
+ #endif
+diff --git a/os_dep/linux/ioctl_cfg80211.c b/os_dep/linux/ioctl_cfg80211.c
+index 35edefa..00e767e 100755
+--- a/os_dep/linux/ioctl_cfg80211.c
++++ b/os_dep/linux/ioctl_cfg80211.c
+@@ -5302,6 +5302,10 @@ static int rtw_add_beacon(_adapter *adapter, const u8 *head, size_t head_len, co
+ 	rtw_ies_remove_ie(pbuf, &len, _BEACON_IE_OFFSET_, _VENDOR_SPECIFIC_IE_, P2P_OUI, 4);
+ 	rtw_ies_remove_ie(pbuf, &len, _BEACON_IE_OFFSET_, _VENDOR_SPECIFIC_IE_, WFD_OUI, 4);
+ 
++#ifdef CONFIG_HMG_BCMDHD
++	if (len > _BEACON_IE_OFFSET_)
++		rtw_hmg_csa_fix_ies(pbuf + _BEACON_IE_OFFSET_, len - _BEACON_IE_OFFSET_);
++#endif
+ 	if (rtw_check_beacon_data(adapter, pbuf,  len) == _SUCCESS) {
+ #ifdef CONFIG_P2P
+ 		/* check p2p if enable */
+@@ -5364,6 +5368,9 @@ static int	cfg80211_rtw_del_beacon(struct wiphy *wiphy, struct net_device *ndev)
+ 
+ 	RTW_INFO(FUNC_NDEV_FMT"\n", FUNC_NDEV_ARG(ndev));
+ 
++#ifdef CONFIG_HMG_BCMDHD
++	rtw_hmg_csa_reset();
++#endif
+ 	rtw_stop_ap_cmd(adapter, RTW_CMDF_WAIT_ACK);
+ 	return 0;
+ }
+@@ -5393,6 +5400,9 @@ static int cfg80211_rtw_start_ap(struct wiphy *wiphy, struct net_device *ndev,
+ 	rtw_mi_buddy_set_scan_deny(adapter, 300);
+ 
+ 	adapter->mlmeextpriv.mlmext_info.hidden_ssid_mode = settings->hidden_ssid;
++#ifdef CONFIG_HMG_BCMDHD
++	rtw_hmg_csa_reset();
++#endif
+ 	ret = rtw_add_beacon(adapter, settings->beacon.head, settings->beacon.head_len,
+ 		settings->beacon.tail, settings->beacon.tail_len);
+ 
+diff --git a/os_dep/linux/rtw_proc.c b/os_dep/linux/rtw_proc.c
+index d131474..07a3027 100644
+--- a/os_dep/linux/rtw_proc.c
++++ b/os_dep/linux/rtw_proc.c
+@@ -2247,6 +2247,52 @@ exit:
+ 	return count;
+ }
+ 
++#if defined(CONFIG_HMG_BCMDHD) && defined(CONFIG_AP_MODE)
++/*
++ * HMG-API's stand-in for the Broadcom TXOP monitor and channel switch (the stock framework only
++ * runs those for US): one line with the AP's channel and the airtime free on it, txop = 100 - CLM
++ * (the percentage of time the channel was sensed busy, updated by the PHY watchdog every 2 s).
++ * Writing "<ch> <bw> <offset>" (bw 0: 20 MHz, 1: 40 MHz; offset 1: secondary channel above,
++ * 2: below) moves the AP there after a channel switch announcement to its stations.
++ */
++static int proc_get_hmg_csa(struct seq_file *m, void *v)
++{
++	struct net_device *dev = m->private;
++	_adapter *adapter = (_adapter *)rtw_netdev_priv(dev);
++	struct mlme_ext_priv *mlmeext = &adapter->mlmeextpriv;
++	u8 clm = (u8)phydm_cmn_info_query(adapter_to_phydm(adapter), (enum phydm_info_query)PHYDM_INFO_CLM_RATIO);
++
++	if (clm > 100)
++		clm = 100;
++	seq_printf(m, "ap=%d ch=%u bw=%u offset=%u sta=%u clm=%u txop=%u\n"
++		, (MLME_IS_AP(adapter) && MLME_IS_ASOC(adapter)) ? 1 : 0
++		, mlmeext->cur_channel, mlmeext->cur_bwmode, mlmeext->cur_ch_offset
++		, adapter->stapriv.asoc_list_cnt, clm, 100 - clm);
++	return 0;
++}
++
++static ssize_t proc_set_hmg_csa(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data)
++{
++	struct net_device *dev = data;
++	_adapter *adapter = (_adapter *)rtw_netdev_priv(dev);
++	char tmp[32];
++	u8 ch, bw = CHANNEL_WIDTH_20, offset = HAL_PRIME_CHNL_OFFSET_DONT_CARE;
++	int ret;
++
++	if (count < 1 || count >= sizeof(tmp))
++		return -EINVAL;
++	if (copy_from_user(tmp, buffer, count))
++		return -EFAULT;
++	tmp[count] = '\0';
++	if (sscanf(tmp, "%hhu %hhu %hhu", &ch, &bw, &offset) < 1)
++		return -EINVAL;
++	ret = rtw_hmg_csa(adapter, ch, bw, offset);
++	if (ret)
++		return ret;
++	return count;
++}
++#endif
++
+ #if CONFIG_TX_AC_LIFETIME
+ static int proc_get_tx_aclt_force_val(struct seq_file *m, void *v)
+ {
+@@ -4616,6 +4662,9 @@ const struct rtw_proc_hdl adapter_proc_hdls[] = {
+ 	RTW_PROC_HDL_SSEQ("dump_rx_cnt_mode", proc_get_rx_cnt_dump, proc_set_rx_cnt_dump),
+ #endif
+ 	RTW_PROC_HDL_SSEQ("change_bss_chbw", NULL, proc_set_change_bss_chbw),
++#if defined(CONFIG_HMG_BCMDHD) && defined(CONFIG_AP_MODE)
++	RTW_PROC_HDL_SSEQ("hmg_csa", proc_get_hmg_csa, proc_set_hmg_csa),
++#endif
+ #if CONFIG_TX_AC_LIFETIME
+ 	RTW_PROC_HDL_SSEQ("tx_aclt_force_val", proc_get_tx_aclt_force_val, proc_set_tx_aclt_force_val),
+ 	RTW_PROC_HDL_SSEQ("tx_aclt_flags", proc_get_tx_aclt_flags, proc_set_tx_aclt_flags),
