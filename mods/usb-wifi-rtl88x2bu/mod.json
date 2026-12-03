@@ -1,7 +1,7 @@
 {
   "id": "usb-wifi-rtl88x2bu",
   "name": "USB Wi-Fi (RTL88x2BU) for the Avante N",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "hmgapi": ">=1.1.0-rc.8",
   "authors": ["DY-Jeong"],
   "license": "AGPL-3.0",
@@ -9,7 +9,7 @@
   "system": [
     { "model": ["CN7NPE"], "region": "KOR", "firmware": "260902", "platform": "tcc803x" }
   ],
-  "wifi": { "hotspot": true },
+  "wifi": { "hotspot": true, "client": true },
   "hooks": { "jar": "hooks.jar", "entry": "hmgapi.mod.usbwifi.UsbWifiHook" },
   "services": [
     { "name": "usbguard", "script": "svc/usbguard.sh", "user": "root", "start": "boot", "restart": true }

@@ -25,6 +25,10 @@ fresh() {
 HOTSPOT=$R/system/etc/permissions/com.hkmc.software.wifihotspot.xml
 
 check "built dex contains hook entry" yes "$(unzip -p "$B/hooks.jar" classes.dex | grep -q 'Lhmgapi/mod/usbwifi/UsbWifiHook;' && echo yes)"
+cmp "$M/settings.json" "$B/settings.json"
+if [ -n "${HMGAPI_MOD_PACKAGE:-}" ]; then
+	unzip -p "$HMGAPI_MOD_PACKAGE" settings.json | cmp "$M/settings.json" -
+fi
 ids=$(grep -oE '[0-9a-f]{4}:[0-9a-f]{4}' "$M/svc/usbguard.sh" | tr -d ':' | sort)
 hookids=$(grep -oE 'case 0x[0-9a-f]{8}' "$M/src/hmgapi/mod/usbwifi/UsbWifiHook.java" | cut -c8- | sort)
 check "hook matches exactly the driver's 20 IDs" "$ids" "$hookids"
@@ -41,18 +45,28 @@ eng plan; has "service planned" "usb-wifi-rtl88x2bu/usbguard as root, at boot" "
 eng apply; check "apply" 0 $rc
 check "driver in place" "$(sum "$M/files/bcmdhd-rtl88x2bu.ko")" "$(sum $R/system/wifi/bcmdhd.ko)"
 check "hotspot feature on" yes "$([ -f $HOTSPOT ] && echo yes)"
+CLIENT=$R/system/etc/permissions/android.hardware.wifi.xml
+check "client feature on" yes "$([ -f $CLIENT ] && echo yes)"
 eng restore; check "restore" 0 $rc
 check "stock bytes back" "$ORIG" "$(sum $R/system/wifi/bcmdhd.ko)"
 check "hotspot feature off again" no "$([ -f $HOTSPOT ] && echo yes || echo no)"
+
+check "client feature restored" no "$([ -f $CLIENT ] && echo yes || echo no)"
 
 if S=$(car_tree) && [ -f "$S/wifi/bcmdhd.ko" ]; then
 	fresh
 	cp "$S/wifi/bcmdhd.ko" $R/system/wifi/bcmdhd.ko
 	[ ! -f "$S/onebin/cn7npe_kr/featurexml.cfg" ] || cp "$S/onebin/cn7npe_kr/featurexml.cfg" $R/system/onebin/cn7npe_kr/
+	mkdir -p $R/system/etc/permissions
+	for f in build.prop etc/permissions/android.hardware.wifi.xml etc/permissions/com.hkmc.software.wifihotspot.xml; do
+		[ ! -f "$S/$f" ] || cp "$S/$f" "$R/system/$f"
+	done
+	BEFORE=$(tree)
 	STOCK=$(sum $R/system/wifi/bcmdhd.ko)
 	eng apply; check "apply over the car tree's stock driver" 0 $rc
 	check "... driver in place" "$(sum "$M/files/bcmdhd-rtl88x2bu.ko")" "$(sum $R/system/wifi/bcmdhd.ko)"
-	eng restore; check "... stock driver back" "$STOCK" "$(sum $R/system/wifi/bcmdhd.ko)"
+	eng restore; check "... stock system files restored" "$BEFORE" "$(tree)"
+	check "... stock driver back" "$STOCK" "$(sum $R/system/wifi/bcmdhd.ko)"
 else
 	echo "no stock tree with wifi/bcmdhd.ko (car test skipped)"
 fi
@@ -76,6 +90,7 @@ printf '#!/bin/sh\nsed -n "s/^$1=//p" "$T/props" 2>/dev/null\n' > $T/bin/getprop
 chmod +x $T/bin/insmod $T/bin/setprop $T/bin/getprop
 printf '#!/bin/sh\necho "$*" >> "$T/wifiap.log"\n[ "$(wc -l < "$T/wifiap.log")" -gt "${AP_FAILURES:-0}" ]\n' > $T/bin/wifiap
 chmod +x $T/bin/wifiap
+export USBGUARD_SETTINGS=$T/settings.json
 export USBGUARD_WIFIAP=$T/bin/wifiap
 export T U
 guard() {
@@ -108,6 +123,32 @@ has "property update logged" "set wifi.info.macaddress=aa:bb:cc:dd:ee:ff" "$(cat
 check "one wlan0 up edge" 1 "$(grep -c 'wlan0 up (mac=aa:bb:cc:dd:ee:ff)' $T/guard.log)"
 check "AP retry then stop after success" 'ensure-projection
 ensure-projection' "$(cat $T/wifiap.log)"
+# Start in client mode, then change the choice twice in one guard process.
+rm -f $T/wifiap.log
+printf '{\n "wifi_mode" : "client"\n}' > "$USBGUARD_SETTINGS"
+guard 3
+check "client on appearance" 'stop
+client on' "$(cat $T/wifiap.log)"
+rm -f $T/wifiap.log
+printf '{"wifi_mode":"projection"}' > "$USBGUARD_SETTINGS"
+cat > $T/bin/sleep <<'END'
+#!/bin/sh
+case "$(tail -1 "$T/wifiap.log" 2>/dev/null)" in
+ensure-projection) printf '{"wifi_mode":"client"}' > "$USBGUARD_SETTINGS" ;;
+'client on') printf '{"wifi_mode":"projection"}' > "$USBGUARD_SETTINGS" ;;
+esac
+exec /bin/sleep 0.05
+END
+chmod +x $T/bin/sleep
+PATH=$T/bin:$PATH guard 10
+check "live role changes, one ordered pair each" 'ensure-projection
+stop
+client on
+client off
+start 2' "$(cat $T/wifiap.log)"
+has "client switch logged" 'mode: switched to client' "$(cat $T/guard.log)"
+has "projection switch logged" 'mode: switched to projection AP' "$(cat $T/guard.log)"
+rm -f "$USBGUARD_SETTINGS" $T/bin/sleep
 : > $P/mac_address_read
 echo persist.hmgapi.usbwifi.auto_ap=0 > $T/props
 rm -f $T/setprop.log $T/wifiap.log

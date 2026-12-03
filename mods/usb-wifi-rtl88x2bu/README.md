@@ -7,7 +7,7 @@ It replaces `/system/wifi/bcmdhd.ko` with the Realtek driver built under the sam
 Open-HMG/HMG-API#104 did for the RTL8811AU. The stock Wi-Fi HAL loads it with the Broadcom
 arguments when Wi-Fi or the hotspot is turned on, and the stock hotspot and its settings drive
 the adapter as `wlan0`. It asks HMG-API for the stock hotspot feature
-(`"wifi": {"hotspot": true}`), which Korean units delete at boot. Removing the mod puts the
+and the stock client feature (`"wifi": {"hotspot": true, "client": true}`). Removing the mod puts the
 Broadcom driver back.
 
 ## Use
@@ -15,8 +15,15 @@ Broadcom driver back.
 1. Turn ADB over USB off before plugging the adapter in (both use the same port), and pull the
    adapter before turning it back on.
 2. Install the mod and restart the head unit.
-3. Plug the adapter in. Leave Wi-Fi idle for wireless projection, or enable the stock Wi-Fi
-   client to join an external network.
+3. Plug the adapter in. In the HMG-API app, open the mod's settings and select **Wi-Fi mode**:
+   - **Projection host (Wireless AA / CarPlay)** (default): the phone joins the head unit's AP.
+   - **External Wi-Fi (client)**: the head unit joins another AP. Use the stock Wi-Fi settings
+     to choose a network.
+
+The stock stack uses the same `wlan0` for both roles; it cannot host wireless projection and
+join an external network at the same time. Changing the choice ends the current connection.
+After installation, mode changes take effect without **Apply changes** or a reboot: the app
+saves the `settings.json` choice and the running guard reads it on its next poll.
 
 The `usbguard` service (root, from boot):
 
@@ -35,10 +42,11 @@ The `usbguard` service (root, from boot):
 - logs `bcmdhd` unloads and `wlan0 up (mac=...)` / `wlan0 gone` on transitions. At appearance it
   fills an empty `wifi.info.macaddress` from `bcmdhd`'s `mac_address_read`, falling back to the
   interface address. An existing property is never overwritten;
-- asks Android for the projection AP when `wlan0` appears (including reinsertion). The guard uses
+- applies the selected mode when `wlan0` appears (including reinsertion). For projection it uses
   `WifiAp ensure-projection` (HMG-API 1.1.0-rc.8 or later), which leaves an active AP or an
   enabled/saved Wi-Fi client alone. Failures get up to five attempts, 3 s apart, without blocking
-  port monitoring. `setprop persist.hmgapi.usbwifi.auto_ap 0` disables this mod's AP recovery;
+  port monitoring. An explicit switch to projection turns the client off first; selecting client
+  stops the AP first. `setprop persist.hmgapi.usbwifi.auto_ap 0` disables automatic starts and switches;
   set it to `1` before the next insertion to re-enable. The mod does not declare `wifi.projection`:
   the engine's independent boot request would not honor this switch;
 - moves the hotspot off a congested channel, as the stock framework does only for US units

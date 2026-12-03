@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "settings": [
+    {
+      "key": "wifi_mode",
+      "type": "choice",
+      "title": "Wi-Fi mode",
+      "description": "Host wireless Android Auto / CarPlay, or join an external Wi-Fi network. Switching disconnects the current session.",
+      "default": "projection",
+      "options": [
+        { "value": "projection", "title": "Projection host (Wireless AA / CarPlay)" },
+        { "value": "client", "title": "External Wi-Fi (client)" }
+      ]
+    }
+  ]
+}
