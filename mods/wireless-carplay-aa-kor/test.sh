@@ -17,6 +17,7 @@ export HMGAPI_PRODUCT=CN7NPE.KOR.0000.V039.001.260902 HMGAPI_ONEBIN=cn7npe_kr
 M=$T/wireless-carplay-aa
 sh "$H/mkkor.sh" "$Z" /dev/null "$M"
 sh "$HMGAPI_SDK/bin/check-scripts.sh" "$M"
+python3 "$H/tools/release_dex.py" check "$M/hooks.jar"
 # Compare against the pinned archive, including every byte outside the helper slot.
 python3 - "$Z" "$M" <<'PY'
 import re, sys, zipfile

@@ -13,7 +13,9 @@ one, `CN7NPE.KOR.0000.V039.001.260902`, with these changes:
   projection fix only let a mod that asks for the hotspot run there;
 - the Android Auto turn-by-turn recipes keep complete UTF-8 characters when limiting road
   names to 96 bytes. Short Korean names such as `임원로` keep their final syllable;
-- `2.2.0-rc.9` upstream becomes `2.2.0-rc.10` (KOR Avante N), so **Check USB updates**
+- on guidance end, `AaTurns.release()` sends `Cluster.tbtInfo` symbol `8` (NO_ROUTE_GUIDE)
+  instead of `0` (NO_SYMBOL), returning the cluster to the compass instead of a loading icon;
+- `2.2.0-rc.9` upstream becomes `2.2.0-rc.11` (KOR Avante N), so **Check USB updates**
   offers **Update** for the previous same-key KOR build, rather than **Reinstall**.
 
 It's signed with the builder's key, not upstream's, so an installed upstream (or Korea
@@ -25,7 +27,7 @@ On this car the Wi-Fi is the USB adapter: install `usb-wifi-rtl88x2bu` too. The 
 over it, turn on the mod's `aa_firewall` setting.
 
     sh mods/wireless-carplay-aa-kor/mkkor.sh <wireless-carplay-aa-2.2.0-rc.9.zip> <author key>
-    sh tools/mknemesismod.sh out/packages/wireless-carplay-aa-2.2.0-rc.10.zip
+    sh tools/mknemesismod.sh out/packages/wireless-carplay-aa-2.2.0-rc.11.zip
     HMGAPI_SDK=out/sdk sh mods/wireless-carplay-aa-kor/test.sh <release zip> [stock /system]
 
 Not tested on the car yet: the phone joining the adapter's AP, Android Auto and CarPlay
