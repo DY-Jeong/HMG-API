@@ -120,12 +120,13 @@ AP_FAILURES=1 guard 9
 check "wlan0 up: no power cycle" no "$([ -f $T/data/vbus-cycles ] && echo yes || echo no)"
 check "MAC set once from driver" 'wifi.info.macaddress aa:bb:cc:dd:ee:ff' "$(cat $T/setprop.log)"
 has "property update logged" "set wifi.info.macaddress=aa:bb:cc:dd:ee:ff" "$(cat $T/guard.log)"
-check "one wlan0 up edge" 1 "$(grep -c 'wlan0 up (mac=aa:bb:cc:dd:ee:ff)' $T/guard.log)"
-check "AP retry then stop after success" 'ensure-projection
-ensure-projection' "$(cat $T/wifiap.log)"
+check "one wlan0 up edge" 1 "$(grep -c 'wlan0 up (mac=aa:bb:cc:dd:ee:ff, mode=projection)' $T/guard.log)"
+check "AP retry then stop after success" 'client off
+client off
+start 2' "$(cat $T/wifiap.log)"
 # Start in client mode, then change the choice twice in one guard process.
 rm -f $T/wifiap.log
-printf '{\n "wifi_mode" : "client"\n}' > "$USBGUARD_SETTINGS"
+printf '{\n "wifi_mode" \t\r\n :\n\t "client"\n}' > "$USBGUARD_SETTINGS"
 guard 3
 check "client on appearance" 'stop
 client on' "$(cat $T/wifiap.log)"
@@ -134,20 +135,23 @@ printf '{"wifi_mode":"projection"}' > "$USBGUARD_SETTINGS"
 cat > $T/bin/sleep <<'END'
 #!/bin/sh
 case "$(tail -1 "$T/wifiap.log" 2>/dev/null)" in
-ensure-projection) printf '{"wifi_mode":"client"}' > "$USBGUARD_SETTINGS" ;;
+'start 2') [ -f "$T/switched" ] || { touch "$T/switched"; printf '{"wifi_mode":"client"}' > "$USBGUARD_SETTINGS"; } ;;
 'client on') printf '{"wifi_mode":"projection"}' > "$USBGUARD_SETTINGS" ;;
 esac
 exec /bin/sleep 0.05
 END
 chmod +x $T/bin/sleep
 PATH=$T/bin:$PATH guard 10
-check "live role changes, one ordered pair each" 'ensure-projection
+check "live role changes, one ordered pair each" 'client off
+start 2
 stop
 client on
 client off
 start 2' "$(cat $T/wifiap.log)"
-has "client switch logged" 'mode: switched to client' "$(cat $T/guard.log)"
-has "projection switch logged" 'mode: switched to projection AP' "$(cat $T/guard.log)"
+has "client selection logged" "mode: projection -> client" "$(cat $T/guard.log)"
+has "projection selection logged" "mode: client -> projection" "$(cat $T/guard.log)"
+has "client switch logged" 'mode: client on' "$(cat $T/guard.log)"
+has "projection switch logged" 'mode: projection AP on' "$(cat $T/guard.log)"
 rm -f "$USBGUARD_SETTINGS" $T/bin/sleep
 : > $P/mac_address_read
 echo persist.hmgapi.usbwifi.auto_ap=0 > $T/props
@@ -216,8 +220,10 @@ rm -f $T/wifiap.log $T/sleeps
 mkdir -p $U/sys/class/net/wlan0
 printf '#!/bin/sh\nn=$(($(cat "$T/sleeps" 2>/dev/null || echo 0) + 1)); echo $n > "$T/sleeps"\ncase $n in 2) rmdir "$U/sys/class/net/wlan0" ;; 5) mkdir "$U/sys/class/net/wlan0" ;; esac\nexec /bin/sleep 0.05\n' > $T/bin/sleep
 PATH=$T/bin:$PATH guard 10
-check "reinsert: one AP check per appearance" 'ensure-projection
-ensure-projection' "$(cat $T/wifiap.log)"
+check "reinsert: one AP start per appearance" 'client off
+start 2
+client off
+start 2' "$(cat $T/wifiap.log)"
 
 # channel watch: the driver's hmg_csa (a plain file here, so a switch overwrites it)
 mkdir -p $T/fast $U/proc/net/rtl88x2bu/wlan0

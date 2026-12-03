@@ -39,14 +39,14 @@ The `usbguard` service (root, from boot):
   appeared for 4 s: an RTL8812BU the USB core saw before its driver was loaded can stop answering
   (`status:-110`, `Chip id is undefined`), and only a power cut brings it back. At most three cycles per
   boot. Unplugging the adapter does not cycle VBUS or spend a recovery attempt;
-- logs `bcmdhd` unloads and `wlan0 up (mac=...)` / `wlan0 gone` on transitions. At appearance it
+- logs `bcmdhd` unloads and `wlan0 up (mac=..., mode=...)` / `wlan0 gone` on transitions. At appearance it
   fills an empty `wifi.info.macaddress` from `bcmdhd`'s `mac_address_read`, falling back to the
   interface address. An existing property is never overwritten;
-- applies the selected mode when `wlan0` appears (including reinsertion). For projection it uses
-  `WifiAp ensure-projection` (HMG-API 1.1.0-rc.8 or later), which leaves an active AP or an
-  enabled/saved Wi-Fi client alone. Failures get up to five attempts, 3 s apart, without blocking
-  port monitoring. An explicit switch to projection turns the client off first; selecting client
-  stops the AP first. `setprop persist.hmgapi.usbwifi.auto_ap 0` disables automatic starts and switches;
+- applies the selected mode when `wlan0` appears (including reinsertion) or the mode changes.
+  Projection turns off the Wi-Fi client, even if active or set to restore, then starts the
+  projection AP (`WifiAp client off` followed by `WifiAp start 2`). Client mode stops the AP
+  first. Failures get up to five attempts, 3 s apart, without blocking port monitoring.
+  `setprop persist.hmgapi.usbwifi.auto_ap 0` disables automatic starts and switches;
   set it to `1` before the next insertion to re-enable. The mod does not declare `wifi.projection`:
   the engine's independent boot request would not honor this switch;
 - moves the hotspot off a congested channel, as the stock framework does only for US units

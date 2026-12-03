@@ -107,6 +107,15 @@ preload() {
 
 wifiap() { CLASSPATH=/system/framework/hmgapi-hook.jar app_process /system/bin hmgapi.engine.WifiAp "$@"; }
 
+# read_mode joins lines with spaces; strip the remaining JSON whitespace in place.
+# Literal CR: the head unit has no printf.
+cr=''
+trim_ws() {
+  while :; do
+    case $value in ' '*|'	'*|"$cr"*) value=${value#?} ;; *) return ;; esac
+  done
+}
+
 # SettingsForm writes a flat object with one choice. Also accept formatted JSON
 # and a final line without a newline. No JSON tools on the head unit.
 read_mode() {
@@ -115,18 +124,17 @@ read_mode() {
   json=
   while IFS= read -r line || [ -n "$line" ]; do json="$json $line"; done < "$MODE_FILE"
   case $json in *'"wifi_mode"'*) value=${json#*'"wifi_mode"'} ;; *) return ;; esac
-  value=${value#"${value%%[![:space:]]*}"}
+  trim_ws
   case $value in :*) value=${value#:} ;; *) return ;; esac
-  value=${value#"${value%%[![:space:]]*}"}
+  trim_ws
   case $value in '"client"'*) cur_mode=client ;; esac
 }
 
 # WifiAp may wait 15 s for Android. Do not stall the USB power guard or CSA polling.
 ap_attempt() {
   case $action in
-    ensure) "$WIFIAP" ensure-projection && return 0 ;;
-    client) "$WIFIAP" stop && "$WIFIAP" client on && { log "mode: switched to client"; return 0; } ;;
-    projection) "$WIFIAP" client off && "$WIFIAP" start 2 && { log "mode: switched to projection AP"; return 0; } ;;
+    client) "$WIFIAP" stop && "$WIFIAP" client on && { log "mode: client on"; return 0; } ;;
+    projection) "$WIFIAP" client off && "$WIFIAP" start 2 && { log "mode: projection AP on"; return 0; } ;;
   esac
   log "mode: $action attempt $1/5 failed"
   return 1
@@ -159,19 +167,18 @@ wlan_poll() {
   read_mode
   if [ $wlan_up = 1 ]; then
     [ "$cur_mode" != "$last_mode" ] || return
-    action=$cur_mode
+    log "mode: $last_mode -> $cur_mode"
   else
-    action=$cur_mode
-    [ "$cur_mode" != projection ] || action=ensure
     wlan_up=1
     mac=
     [ ! -r "$MAC_PARAM" ] || read -r mac < "$MAC_PARAM"
     if [ -z "$mac" ] && [ -r "$WLAN/address" ]; then read -r mac < "$WLAN/address"; fi
-    log "wlan0 up (mac=${mac:-unknown})"
+    log "wlan0 up (mac=${mac:-unknown}, mode=$cur_mode)"
     if [ -n "$mac" ] && [ -z "$("$GETPROP" wifi.info.macaddress)" ]; then
       "$SETPROP" wifi.info.macaddress "$mac" && log "set wifi.info.macaddress=$mac"
     fi
   fi
+  action=$cur_mode
   last_mode=$cur_mode
   edge=$((edge + 1))
   tries=5
